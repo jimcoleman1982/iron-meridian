@@ -19,8 +19,10 @@ import type { WorldState } from '../types';
 
 /** Overlay codes in `WorldState.overlay`. */
 export const OVERLAY = { none: 0, ore: 1, gems: 2, wall: 3, crate: 4 } as const;
-/** Smudge codes in `WorldState.smudge`. */
-export const SMUDGE = { none: 0, bib: 1, crater: 2 } as const;
+/** Smudge codes in `WorldState.smudge`. Scorch marks come from card 304 (burned out buildings). */
+export const SMUDGE = { none: 0, bib: 1, crater: 2, scorch: 3 } as const;
+/** Art variants of a crater or scorch mark, picked into `smudgeLevel` (ours: six of each). */
+export const SMUDGE_VARIANTS = 6;
 /** Infantry spots per cell (research/02 section 5.5). */
 export const INFANTRY_SPOTS = 5;
 /**

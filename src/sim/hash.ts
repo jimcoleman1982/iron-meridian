@@ -18,7 +18,7 @@
 import { fnvBigInt, fnvBool, fnvInit, fnvInt, type Fnv } from '../core/hash';
 import type { RngState } from '../core/rng';
 import type { GameMap } from './map/types';
-import type { Actor, Health, InfantryState, Mission, Mobile, PlayerState, Position, Projectile, Weapon, WorldState } from './types';
+import type { Actor, Dying, Health, InfantryState, Mission, Mobile, PlayerState, Position, Projectile, Weapon, WorldState } from './types';
 
 /**
  * How the hash treats a field:
@@ -122,9 +122,11 @@ export const ACTOR_HASH_COVERAGE: {
   readonly mission: { readonly [K in keyof Mission]-?: HashCoverage };
   readonly infantry: { readonly [K in keyof InfantryState]-?: HashCoverage };
   readonly projectile: { readonly [K in keyof Projectile]-?: HashCoverage };
+  readonly dying: { readonly [K in keyof Dying]-?: HashCoverage };
 } = {
   // defId names the same def as typeIndex.
-  // dead is never present between ticks (removed at the end of the tick it was set), and hp 0 says the same.
+  // Card 304: between ticks a unit or structure is dead exactly when it has a dying component (hashed);
+  // a dead projectile never outlives its tick.
   actor: {
     id: 'hashed',
     defId: 'derived',
@@ -142,6 +144,7 @@ export const ACTOR_HASH_COVERAGE: {
     mission: 'component',
     infantry: 'component',
     dead: 'derived',
+    dying: 'component',
   },
   pos: { x: 'hashed', y: 'hashed', cell: 'hashed', spot: 'hashed', height: 'hashed' },
   health: { hp: 'hashed', max: 'hashed' },
@@ -177,6 +180,8 @@ export const ACTOR_HASH_COVERAGE: {
     age: 'hashed',
     riser: 'hashed',
   },
+  // Card 304: the death in progress, its timer, the killer the survivors chase and the rolled crew.
+  dying: { kind: 'hashed', age: 'hashed', ticks: 'hashed', killer: 'hashed', crew: 'hashed' },
 };
 
 /** Actor fields mixed into the hash, in this order. */
@@ -220,6 +225,9 @@ export const PROJECTILE_HASH_FIELDS = [
   'riser',
 ] as const satisfies readonly (keyof Projectile)[];
 
+/** Dying fields (card 304), mixed in when present, then the crew list. */
+export const DYING_HASH_FIELDS = ['kind', 'age', 'ticks', 'killer'] as const satisfies readonly (keyof Dying)[];
+
 export type HashableActor = Readonly<Record<HashedActorField, number>> & {
   /** Present for movers. */
   readonly move?: Readonly<Record<HashedMoveField, number>>;
@@ -231,6 +239,9 @@ export type HashableActor = Readonly<Record<HashedActorField, number>> & {
   readonly mission?: Readonly<Record<(typeof MISSION_HASH_FIELDS)[number], number>>;
   /** prone as 0 or 1. */
   readonly infantry?: Readonly<Record<(typeof INFANTRY_HASH_FIELDS)[number], number>>;
+  /** Card 304: the dying component, and its crew hit points after it. */
+  readonly dying?: Readonly<Record<(typeof DYING_HASH_FIELDS)[number], number>>;
+  readonly crew?: readonly number[];
 };
 
 function hashPart<F extends string>(h: Fnv, fields: readonly F[], part: Readonly<Record<F, number>> | undefined): Fnv {
@@ -315,6 +326,12 @@ export function hashWorld(w: HashableWorld): number {
     h = hashPart(h, PROJECTILE_HASH_FIELDS, a.projectile);
     h = hashPart(h, MISSION_HASH_FIELDS, a.mission);
     h = hashPart(h, INFANTRY_HASH_FIELDS, a.infantry);
+    h = hashPart(h, DYING_HASH_FIELDS, a.dying);
+    if (a.dying) {
+      const crew = a.crew ?? [];
+      h = fnvInt(h, crew.length);
+      for (const hp of crew) h = fnvInt(h, hp);
+    }
   }
 
   h = fnvInt(h, w.ore.length);
@@ -362,6 +379,7 @@ export function hashableActor(a: Actor): HashableActor {
     ...(a.projectile ? { projectile: a.projectile } : {}),
     ...(a.mission ? { mission: a.mission } : {}),
     ...(a.infantry ? { infantry: { fear: a.infantry.fear, prone: a.infantry.prone ? 1 : 0 } } : {}),
+    ...(a.dying ? { dying: a.dying, crew: a.dying.crew } : {}),
     ...(m
       ? {
           move: {

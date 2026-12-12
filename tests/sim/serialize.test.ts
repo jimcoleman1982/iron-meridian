@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ACTOR_HASH_COVERAGE, hashWorldState, MAP_HASH_COVERAGE, PLAYER_HASH_COVERAGE, STATE_HASH_COVERAGE } from '../../src/sim/hash';
 import { defaultRules } from '../../src/sim/rules/load';
 import { deserialize, packArray, SaveError, serialize, unpackArray, type SaveBlob } from '../../src/sim/serialize';
+import { applyDamage } from '../../src/sim/systems/damage';
 import { stepWorld } from '../../src/sim/tick';
 import type { WorldState } from '../../src/sim/types';
 import { worldFromState, type World } from '../../src/sim/world';
@@ -265,6 +266,13 @@ describe('hash coverage', () => {
     expect(shell).toBeGreaterThanOrEqual(0);
     const text = JSON.stringify(serialize(f0, rules));
     coverActors(() => deserialize(JSON.parse(text), rules), [attacker, shell], covered, wanted);
+    // Card 304: a tank in its dying period.
+    const dying = fightWorld();
+    applyDamage(dying, 2, 5000, 'armor_piercing', 1, 0);
+    const dead = dying.state.actors.findIndex((a) => a.dying !== undefined);
+    expect(dead).toBeGreaterThanOrEqual(0);
+    const dyingText = JSON.stringify(serialize(dying.state, rules));
+    coverActors(() => deserialize(JSON.parse(dyingText), rules), [dead], covered, wanted);
     expect([...covered].sort()).toEqual([...wanted].sort());
   });
 });

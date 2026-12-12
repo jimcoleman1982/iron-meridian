@@ -143,8 +143,10 @@ describe('applyDamage', () => {
     expect(applyDamage(world, tank.id, 1000, 'armor_piercing', shooter.id, 0)).toBe(370);
     expect(hp(tank)).toBe(0);
     expect(tank.dead).toBe(true);
-    expect(world.events.map((e) => e.kind)).toEqual(['damaged', 'destroyed']);
+    // Card 304: the loss event follows destroyed.
+    expect(world.events.map((e) => e.kind)).toEqual(['damaged', 'destroyed', 'unitLost']);
     expect(world.events[1]).toEqual({ kind: 'destroyed', tick: world.state.tick, victim: tank.id, attacker: shooter.id });
+    expect(world.events[2]).toEqual({ kind: 'unitLost', tick: world.state.tick, owner: 1, id: tank.id, defId: 'medium_tank' });
     // A dead target takes nothing more.
     expect(applyDamage(world, tank.id, 30, 'armor_piercing', shooter.id, 0)).toBe(0);
   });
@@ -381,7 +383,7 @@ describe('walls', () => {
 });
 
 describe('death and removal', () => {
-  it('a destroyed actor leaves occupancy and the actor list at the end of the tick', () => {
+  it('a destroyed actor gives up the cell it was entering at once, and the rest when its dying period ends', () => {
     const world = newWorld();
     const tank = spawn(world, 'medium_tank', 2, 2);
     const rifle = spawn(world, 'rifle_infantry', 6, 2);
@@ -402,6 +404,13 @@ describe('death and removal', () => {
     applyDamage(world, tank.id, 2000, 'armor_piercing', null, 0);
     applyDamage(world, rifle.id, 2000, 'small_arms', null, 0);
     expect(getActor(s, tank.id)?.dead).toBe(true);
+    // Card 304: the claim on the next cell goes at once; the cell it stands on stays held while it dies.
+    expect(s.vehicleAt[claimed]).toBe(NO_ACTOR);
+    expect(s.vehicleAt[held]).toBe(tank.id);
+    removeDeadActors(world);
+    expect(getActor(s, tank.id)).toBeDefined();
+    tank.dying!.age = tank.dying!.ticks;
+    rifle.dying!.age = rifle.dying!.ticks;
     removeDeadActors(world);
     expect(getActor(s, tank.id)).toBeUndefined();
     expect(getActor(s, rifle.id)).toBeUndefined();
@@ -424,7 +433,7 @@ describe('the debug damage command', () => {
     expect(hp(tank)).toBe(400);
   });
 
-  it('applies one hit through world.enqueue, and a kill removes the actor at the end of that tick', () => {
+  it('applies one hit through world.enqueue, and a kill removes the actor when its dying period ends', () => {
     const world = newWorld();
     const tank = spawn(world, 'medium_tank', 2, 2);
     const t = world.state.tick;
@@ -434,7 +443,9 @@ describe('the debug damage command', () => {
     expect(events).toContainEqual({ kind: 'damaged', tick: t, victim: tank.id, attacker: NO_ACTOR, amount: 50 });
     world.enqueue({ tick: t + 1, player: 1, cmd: { t: 'damage', id: tank.id, amount: 0, warhead: 'organic', override: 'victimHp' } });
     const after = stepWorld(world);
-    expect(after.map((e) => e.kind)).toEqual(['damaged', 'destroyed']);
+    expect(after.map((e) => e.kind).slice(0, 3)).toEqual(['damaged', 'destroyed', 'unitLost']);
+    expect(getActor(world.state, tank.id)?.dying).toMatchObject({ age: 1, ticks: K.vehicleDyingTicks });
+    runTicks(world, K.vehicleDyingTicks - 1);
     expect(getActor(world.state, tank.id)).toBeUndefined();
     expect(world.state.vehicleAt[cellAt(world.state.map, 2, 2)]).toBe(NO_ACTOR);
   });
@@ -498,13 +509,15 @@ describe('determinism', () => {
     const head = run(first, 30);
     const restored = worldFromState(rules, deserialize(JSON.parse(JSON.stringify(serialize(first.state, rules))), rules));
     expect([...head, ...run(restored, 30)]).toEqual(a);
-    expect(restored.state.actors.length).toBeLessThan(15);
-    expect(restored.state.actors.every((x) => !x.dead)).toBe(true);
+    // Some died: the dead between ticks are exactly the dying ones (card 304).
+    expect(restored.state.actors.filter((x) => !x.dead).length).toBeLessThan(15);
+    expect(restored.state.actors.every((x) => (x.dead === true) === (x.dying !== undefined))).toBe(true);
   });
 
-  it('runs headless for a while with nothing left marked dead between ticks', () => {
+  it('runs headless for a while with nothing left marked dead between ticks but the dying', () => {
     const world = scenario();
     runTicks(world, 45);
-    expect(world.state.actors.some((a) => a.dead)).toBe(false);
+    expect(world.state.actors.every((a) => (a.dead === true) === (a.dying !== undefined))).toBe(true);
+    expect(world.state.actors.some((a) => a.projectile && a.dead)).toBe(false);
   });
 });

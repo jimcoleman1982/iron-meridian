@@ -24,11 +24,10 @@
  * Negative amounts heal (the medic): they apply in full only at point blank
  * on armor class none, as the same formula says, and never above max HP.
  *
- * A target brought to 0 HP is marked dead and stays in the actor list until
- * the end of the tick, when `removeDeadActors` takes it out of occupancy and
- * the list. Death effects (explosions, survivors, wrecks) are card 304. A
- * target that survives a hit reacts to it (fear, retaliation, scatter:
- * onDamaged in missions.ts, card 303).
+ * A target brought to 0 HP dies through `killActor` (death.ts, card 304):
+ * it is marked dead, plays its death for a few ticks and is then removed
+ * by `removeDeadActors`. A target that survives a hit reacts to it (fear,
+ * retaliation, scatter: onDamaged in missions.ts, card 303).
  */
 import { clamp, distance, idiv, leptonToCell, LEPTONS_PER_CELL } from '../../core/fixed';
 import { NO_ACTOR, type ActorId } from '../../core/ids';
@@ -41,6 +40,7 @@ import type { Actor, WorldState } from '../types';
 import { bucketRemove, inBuckets } from '../spatial';
 import type { World } from '../world';
 import { getActor } from '../world';
+import { killActor } from './death';
 import { onDamaged } from './missions';
 
 /** The override ids by name, for callers: `DamageOverride.victimHp`. */
@@ -184,10 +184,9 @@ export function applyDamage(
   health.hp -= lost;
   const attacker = sourceId ?? NO_ACTOR;
   world.events.push({ kind: 'damaged', tick: state.tick, victim: target.id, attacker, amount: lost });
-  if (health.hp <= 0) {
-    target.dead = true;
-    world.events.push({ kind: 'destroyed', tick: state.tick, victim: target.id, attacker });
-  } else onDamaged(world, target, sourceId);
+  // Death handling (card 304): destroyed, the loss event, survivors, death blasts, the dying period.
+  if (health.hp <= 0) killActor(world, target, attacker, warheadId);
+  else onDamaged(world, target, sourceId);
   return lost;
 }
 
@@ -346,9 +345,16 @@ function releaseOccupancy(world: World, a: Actor): void {
   }
 }
 
+/** True for a dead actor whose time is up: a projectile, or a unit or structure at the end of its dying period. */
+export function isGone(a: Actor): boolean {
+  return a.dead === true && (a.dying === undefined || a.dying.age >= a.dying.ticks);
+}
+
 /**
- * End of tick: takes every actor marked dead out of the occupancy layers,
- * the path queue and the actor list, keeping the list in id order.
+ * End of tick (called by updateDeaths in death.ts): takes every dead
+ * actor whose time is up (isGone) out of the occupancy layers, the
+ * buckets, the path queue and the actor list, keeping the list in id
+ * order. A dying actor keeps its cell until then.
  */
 export function removeDeadActors(world: World): void {
   const state = world.state;
@@ -356,7 +362,7 @@ export function removeDeadActors(world: World): void {
   let kept = 0;
   for (let i = 0; i < list.length; i++) {
     const a = list[i]!;
-    if (a.dead) {
+    if (isGone(a)) {
       // Projectiles hold no cells and are not in the buckets.
       if (!a.projectile) releaseOccupancy(world, a);
       if (inBuckets(a)) bucketRemove(state, a.id, a.pos!.cell);

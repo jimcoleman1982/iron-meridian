@@ -3,94 +3,28 @@
  * checked here, inside the sim: unknown ids, actors the player does not own
  * and impossible cells are dropped without effect.
  */
-import { normFacing } from '../../core/fixed';
 import { NO_ACTOR } from '../../core/ids';
-import { CENTER_SPOT, INFANTRY_SPOTS, infantryIn, spotLeptonX, spotLeptonY } from '../map/cells';
-import { isPassable, zoneOf } from '../map/zones';
+import { INFANTRY_SPOTS } from '../map/cells';
+import { zoneOf } from '../map/zones';
 import { spreadDestinations, type CellRoom, type DestUnit } from '../path/groupDest';
 import { ORDERABLE_MISSIONS, type Command, type OrderableMission, type ScheduledCommand } from '../commands';
 import type { Actor } from '../types';
 import type { World } from '../world';
 import { DAMAGE_OVERRIDES, MISSION } from '../rules/schema';
-import { bucketAdd } from '../spatial';
-import { addActor, getActor } from '../world';
+import { getActor } from '../world';
 import { applyDamage } from './damage';
-import { assignAttack, newMission, scatterUnit, setMission, standUp } from './missions';
+import { assignAttack, scatterUnit, setMission, standUp } from './missions';
 import { haltMove, isInfantry, orderMove } from './movement';
-import { newWeapon } from './weapons';
+import { spawnUnit } from './spawn';
 
 function inGrid(world: World, cell: number): boolean {
   return Number.isInteger(cell) && cell >= 0 && cell < world.state.map.w * world.state.map.h;
 }
 
-/**
- * Room for a new infantry in a cell: the first free spot in spot order
- * (center first), or -1 when the cell is full or holds another side's
- * infantry.
- */
-function spawnSpot(world: World, cell: number, owner: number): number {
-  const state = world.state;
-  let free = -1;
-  for (let s = 0; s < INFANTRY_SPOTS; s++) {
-    const id = state.infantrySpots[cell * INFANTRY_SPOTS + s] ?? NO_ACTOR;
-    if (id === NO_ACTOR) {
-      if (free < 0) free = s;
-    } else if (getActor(state, id)?.owner !== owner) return -1;
-  }
-  return free;
-}
-
 function spawn(world: World, cmd: Extract<Command, { t: 'spawn' }>): void {
-  const state = world.state;
-  const def = world.rules.unitById[cmd.def];
-  if (!def || !state.players[cmd.owner] || !inGrid(world, cmd.cell)) return;
-  if (!isPassable(state.map, def.loco, cmd.cell) || state.vehicleAt[cmd.cell] !== NO_ACTOR || state.buildingAt[cmd.cell] !== NO_ACTOR) return;
-  const infantry = def.kind === 'infantry';
-  // Infantry take a free spot; a vehicle needs the cell empty of infantry too.
-  const spot = infantry ? spawnSpot(world, cmd.cell, cmd.owner) : CENTER_SPOT;
-  if (spot < 0 || (!infantry && infantryIn(state, cmd.cell) > 0)) return;
-  const w = state.map.w;
-  const actor = addActor(state, {
-    defId: def.id,
-    typeIndex: def.index,
-    owner: cmd.owner,
-    pos: {
-      x: spotLeptonX(w, cmd.cell, spot),
-      y: spotLeptonY(w, cmd.cell, spot),
-      cell: cmd.cell,
-      ...(infantry ? { spot } : {}),
-      height: 0,
-    },
-    facing: normFacing(Number.isInteger(cmd.facing) ? (cmd.facing ?? 0) : 0),
-    health: { hp: def.hp, max: def.hp },
-  });
-  if (def.turret) actor.turretFacing = actor.facing;
-  const weapon = newWeapon(def);
-  if (weapon) actor.weapon = weapon;
+  if (!inGrid(world, cmd.cell)) return;
   const mission = isOrderable(cmd.mission) ? cmd.mission : 'guard';
-  actor.mission = newMission(MISSION[mission], mission === 'hunt' ? -1 : cmd.cell);
-  if (infantry) actor.infantry = { fear: 0, prone: false };
-  if (def.maxSpeed > 0) {
-    actor.mobile = {
-      loco: def.loco,
-      dest: -1,
-      path: [],
-      pathPending: false,
-      partial: false,
-      blockedTicks: 0,
-      repaths: 0,
-      avoid: -1,
-      nextCell: -1,
-      nextSpot: -1,
-      progress: 0,
-      stepLength: 0,
-      sub: 0,
-    };
-  }
-  if (infantry) state.infantrySpots[cmd.cell * INFANTRY_SPOTS + spot] = actor.id;
-  else state.vehicleAt[cmd.cell] = actor.id;
-  bucketAdd(state, actor.id, cmd.cell);
-  world.events.push({ kind: 'spawned', tick: state.tick, id: actor.id, defId: def.id, owner: cmd.owner, cell: cmd.cell });
+  spawnUnit(world, cmd.def, cmd.owner, cmd.cell, { facing: cmd.facing, mission: MISSION[mission], home: mission === 'hunt' ? -1 : cmd.cell });
 }
 
 function move(world: World, player: number, cmd: Extract<Command, { t: 'move' }>): void {

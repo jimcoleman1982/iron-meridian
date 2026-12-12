@@ -2,8 +2,8 @@
  * The game renderer: one PixiJS v8 application on WebGL drawing a 640 x 400
  * logical canvas, scaled by a whole number to the window with CSS
  * `image-rendering: pixelated` (set in index.html) and nearest sampling on
- * every texture. Layers: world (terrain, the F4 path overlay, actors, then
- * selection marks), sidebar, debug readout.
+ * every texture. Layers: world (terrain, the F4 path overlay, actors, death
+ * effects, then selection marks and health bars), sidebar, debug readout.
  */
 import { Application, Container, Text, TextureSource, type Ticker } from 'pixi.js';
 import { CELL_PX } from '../core/fixed';
@@ -15,6 +15,7 @@ import { ActorLayer, type SelectionView } from './actorLayer';
 import { createPlaceholderAtlas, type TileAtlas } from './atlas';
 import { Camera, cameraBounds } from './camera';
 import { DebugOverlay } from './debugOverlay';
+import { EffectsLayer } from './effectsLayer';
 import { PathOverlay } from './pathOverlay';
 import { SelectionLayer, type GroupSource } from './selectionLayer';
 import { SidebarPlaceholder } from './sidebar';
@@ -31,6 +32,7 @@ export class GameRenderer {
   private terrain: TerrainLayer | null = null;
   private actors: ActorLayer | null = null;
   private marks: SelectionLayer | null = null;
+  private effects: EffectsLayer | null = null;
   private paths: PathOverlay | null = null;
   private camera: Camera | null = null;
   private readonly frameHooks: ((dtMs: number) => void)[] = [];
@@ -111,6 +113,7 @@ export class GameRenderer {
    */
   attachWorld(state: WorldState, selection: SelectionView, groups: GroupSource, rules: Rules | null = null): { actors: ActorLayer; marks: SelectionLayer } {
     this.actors?.destroy();
+    this.effects?.destroy();
     this.marks?.destroy();
     const wasShown = this.paths?.visible ?? false;
     this.paths?.destroy();
@@ -118,9 +121,10 @@ export class GameRenderer {
     if (wasShown) this.paths.toggle();
     const actors = new ActorLayer(state, rules);
     this.actors = actors;
-    this.marks = new SelectionLayer(state, selection, groups, (id, x, y) => actors.drawPosition(id, x, y));
-    // Path and zone overlay (F4) sits between the terrain and the units.
-    this.world.addChild(this.paths.container, this.actors.container, this.marks.container);
+    this.effects = new EffectsLayer(state, actors);
+    this.marks = new SelectionLayer(state, selection, groups, (id, x, y) => actors.drawPosition(id, x, y), rules);
+    // Path and zone overlay (F4) sits between the terrain and the units; death effects (card 304) above the units.
+    this.world.addChild(this.paths.container, this.actors.container, this.effects.container, this.marks.container);
     return { actors, marks: this.marks };
   }
 
@@ -173,6 +177,7 @@ export class GameRenderer {
       this.terrain.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.paths?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.actors?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
+      this.effects?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.marks?.update();
       this.sidebar.setView(cam.x, cam.y);
     }

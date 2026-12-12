@@ -22,8 +22,19 @@ export type SimEvent =
   | (At & { kind: 'moveArrived'; id: ActorId; cell: number; blocked: boolean })
   /** Hit points removed by one hit (card 301). attacker is 0 (NO_ACTOR) when no actor caused it. */
   | (At & { kind: 'damaged'; victim: ActorId; attacker: ActorId; amount: number })
-  /** The victim reached 0 HP; it leaves the actor list at the end of the tick. attacker as for damaged. */
+  /**
+   * The victim reached 0 HP (card 304): it is dead and plays its death for
+   * a few ticks (`dying`), then `removed` follows. attacker as for damaged.
+   */
   | (At & { kind: 'destroyed'; victim: ActorId; attacker: ActorId })
+  /** A player lost a unit (card 304), right after its `destroyed`: for the advisor, score and AI. */
+  | (At & { kind: 'unitLost'; owner: PlayerId; id: ActorId; defId: string })
+  /** A player lost a structure (card 304 shape; structures exist from card 401). */
+  | (At & { kind: 'structureLost'; owner: PlayerId; id: ActorId; defId: string })
+  /** A dead actor's dying period ended and it left the world: the UI drops it from selection and groups. */
+  | (At & { kind: 'removed'; id: ActorId })
+  /** Infantry climbed out of a destroyed vehicle or building (`from`, already removed); a `spawned` comes with it. */
+  | (At & { kind: 'survivorSpawned'; id: ActorId; owner: PlayerId; from: ActorId; cell: number })
   /**
    * A weapon fired (card 302). x, y is the muzzle point in leptons; barrel
    * is 0 or 1 (two-shooters alternate); projectile is the new projectile
@@ -53,6 +64,10 @@ export const SIM_EVENT_KINDS = [
   'moveArrived',
   'damaged',
   'destroyed',
+  'unitLost',
+  'structureLost',
+  'removed',
+  'survivorSpawned',
   'fired',
   'impact',
   'unitProduced',

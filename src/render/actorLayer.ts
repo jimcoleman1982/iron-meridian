@@ -10,8 +10,11 @@
  * ending at the barrel tip from Rules.barrels (the atlas data); projectiles
  * as 2 x 2 dots (no projectile sprites exist in the atlas yet), raised by
  * their height with a dark dot on the ground under arcing shells; and a
- * 3-frame muzzle flash at the muzzle point of each `fired` event. Health
- * changes are not drawn yet (card 304).
+ * 3-frame muzzle flash at the muzzle point of each `fired` event.
+ *
+ * Card 304: a dead (dying) actor's body is not drawn; it vanishes the
+ * moment it dies, as the original leaves no husk, and effectsLayer.ts
+ * draws its death in its place. Health bars are in selectionLayer.ts.
  *
  * Smooth motion: before each sim tick the layer records every actor's
  * position, and each display frame draws at prev + (current - prev) x alpha,
@@ -269,6 +272,11 @@ export class ActorLayer {
     this.alpha = Math.max(0, Math.min(1, alpha));
   }
 
+  /** The current blend between the last two ticks (for the effects layer). */
+  get blend(): number {
+    return this.alpha;
+  }
+
   /** Interpolated world pixel position of an actor, or null. */
   drawPosition(id: ActorId, x: number, y: number): { x: number; y: number } {
     const p = this.prev.get(id);
@@ -303,6 +311,8 @@ export class ActorLayer {
         if (inView(at.x, at.y) && !this.rules?.projectileById[a.defId]?.invisible) this.drawProjectile(a, at.x, at.y);
         continue;
       }
+      // Card 304: no husks; the effects layer draws the death.
+      if (a.dead) continue;
       live.add(a.id);
       let sprite = this.sprites.get(a.id);
       if (!sprite) {

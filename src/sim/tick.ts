@@ -10,7 +10,7 @@
 import { flushMapChanges } from './map/cells';
 import { servePathRequests } from './path/pathQueue';
 import { applyCommands } from './systems/orders';
-import { removeDeadActors } from './systems/damage';
+import { updateDeaths } from './systems/death';
 import { updateMission } from './systems/missions';
 import { moveActor, planPath } from './systems/movement';
 import { updateProjectile } from './systems/projectiles';
@@ -72,8 +72,8 @@ export function stepWorld(world: World): readonly SimEvent[] {
   factoriesPhase(world);
   housesPhase(world);
   victoryPhase(world);
-  // Actors destroyed this tick leave occupancy and the actor list (card 301; death effects are card 304).
-  removeDeadActors(world);
+  // Card 304: dying actors age; those whose death has played out leave the world and let their survivors out.
+  updateDeaths(world);
   // Terrain changed this tick (bridge, tree, wall): rebuild zones once.
   flushMapChanges(world.state);
   world.state.tick++;

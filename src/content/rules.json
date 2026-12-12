@@ -110,7 +110,19 @@
     "areaGuardMaxLeptons": {"value": 2560, "source": "ra1-code", "note": "Area Guard scans out to twice the longest weapon range, capped at 10 cells"},
     "threatDistanceScale": {"value": 32000, "source": "ra1-code", "note": "Auto-acquire scores a target as its value times this over (distance in cells + 1)"},
     "retaliateKeepTargetPercent": {"value": 50, "source": "ra1-code", "note": "Chance an AI unit that is hit first checks whether its current target is the bigger threat and keeps it"},
-    "guardLeashSlackLeptons": {"value": 256, "source": "ours", "note": "A Guard unit drops a target that moves this far past its guard range, measured from its guard point, and walks back"}
+    "guardLeashSlackLeptons": {"value": 256, "source": "ours", "note": "A Guard unit drops a target that moves this far past its guard range, measured from its guard point, and walks back"},
+    "infantryDyingTicks": {"value": 15, "source": "ours", "note": "Card 304: ticks a dead infantry stays on its spot while its death animation plays, then it is removed"},
+    "vehicleDyingTicks": {"value": 12, "source": "ours", "note": "Ticks a destroyed vehicle's explosion plays before the vehicle is removed (no husk is left)"},
+    "bigVehicleDyingTicks": {"value": 20, "source": "ours", "note": "The same for a vehicle in the big explosion class"},
+    "structureDyingTicks": {"value": 30, "source": "ours", "note": "Ticks a destroyed structure burns before its cells are freed and its survivors walk out"},
+    "bigExplosionHp": {"value": 400, "source": "ra1-code", "note": "A vehicle with more max HP than this dies in the big explosion (the original shakes the screen for it)"},
+    "crewSurvivorPercent": {"value": 50, "source": "ra1-code", "note": "Chance a destroyed crewed vehicle with no passengers lets one infantry out (research/02 section 4.6)"},
+    "crewSurvivorHpMinPercent": {"value": 5, "source": "ra1-code", "note": "A vehicle's crew survivor starts with 5 to 50 percent of its max HP"},
+    "crewSurvivorHpMaxPercent": {"value": 50, "source": "ra1-code"},
+    "structureSurvivorOneIn": {"value": 3, "source": "ra1-code", "note": "Each solid footprint cell of a destroyed crewed building rolls 1 in this many for one survivor (research/03 section 6d)"},
+    "survivorRatePercent": {"value": 40, "source": "ra1-rules", "note": "Most survivors of a building with no crew count: cost x this percent / 100 (a rifleman's cost), clamped 1 to maxSurvivors"},
+    "maxSurvivors": {"value": 5, "source": "ra1-code"},
+    "survivorMinHp": {"value": 5, "source": "ra1-code", "note": "A building's survivors start with 5 HP up to full"}
   },
   "flags": {
     "buildQueue": {"value": false, "source": "ra1-code", "note": "one item per production category"},

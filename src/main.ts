@@ -3,7 +3,7 @@ import { replayFileName } from './game/replay';
 import { IndexedDbSaveStore, quickLoad, quickSave, type CameraState } from './game/saveLoad';
 import { loadSession, mapUrlFromQuery } from './game/session';
 import { MouseOrders } from './input/mouse';
-import { ControlGroups, GroupKeys, movers, Selection } from './input/selection';
+import { ControlGroups, dropRemovedUnits, GroupKeys, movers, Selection } from './input/selection';
 import type { ActorLayer } from './render/actorLayer';
 import { GameRenderer } from './render/renderer';
 import { TACTICAL_HEIGHT, TACTICAL_WIDTH } from './render/view';
@@ -47,16 +47,23 @@ async function boot(): Promise<void> {
     attach(game.world.state);
     // Muzzle flashes come from the sim's fired events (card 302).
     game.bus.on('fired', (e) => actors.flash(e));
+    // Card 304: a unit whose death has played out leaves the selection and its control group.
+    dropRemovedUnits(game.bus, selection, groups);
     // Card 303: the F3 readout counts each player's units and shots, so a fight can be checked by eye.
     const shots: number[] = [];
     game.bus.on('fired', (e) => {
       const owner = game.world.state.actors.find((a) => a.id === e.id)?.owner;
       if (owner !== undefined) shots[owner] = (shots[owner] ?? 0) + 1;
     });
+    // Card 304: losses per player, from the unitLost events.
+    const lost: number[] = [];
+    game.bus.on('unitLost', (e) => {
+      lost[e.owner] = (lost[e.owner] ?? 0) + 1;
+    });
     renderer.setDebugLines(() =>
       game.world.state.players.map((p) => {
-        const units = game.world.state.actors.filter((a) => a.owner === p.id && !a.projectile).length;
-        return `P${p.id}${p.ai ? ' (AI)' : ''}  units ${units}  shots ${shots[p.id] ?? 0}`;
+        const units = game.world.state.actors.filter((a) => a.owner === p.id && !a.projectile && !a.dead).length;
+        return `P${p.id}${p.ai ? ' (AI)' : ''}  units ${units}  shots ${shots[p.id] ?? 0}  lost ${lost[p.id] ?? 0}`;
       }),
     );
     const loop = new GameLoop(() => {

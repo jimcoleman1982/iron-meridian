@@ -55,13 +55,13 @@ function runUntilAllArrived(world: World, ids: number[], limit = 3000): Map<numb
   return done;
 }
 
-/** No two actors stand in or claim the same cell, and the occupancy layer agrees. */
+/** No two vehicles stand in or claim the same cell, and the occupancy layer agrees. */
 function expectNoSharedCells(world: World): void {
   const s = world.state;
   const claimed = new Map<number, number>();
   for (const a of s.actors) {
-    // Projectiles (card 302) hold no cells.
-    if (a.projectile) continue;
+    // Projectiles (card 302) hold no cells; infantry (card 304 crew survivors here) hold spots, not cells.
+    if (a.projectile || a.pos?.spot !== undefined) continue;
     const cells = [a.pos!.cell];
     if (a.mobile && a.mobile.nextCell >= 0) cells.push(a.mobile.nextCell);
     for (const c of cells) {
@@ -488,7 +488,8 @@ describe('determinism', () => {
       expectNoSharedCells(world);
       if (t % 30 === 0) hashes.push(hashWorldState(world.state));
     }
-    expect(world.state.actors.filter((a) => !a.projectile).length).toBeLessThanOrEqual(20);
+    // Card 304: crew survivors climb out of destroyed tanks, so only the vehicles are counted.
+    expect(world.state.actors.filter((a) => !a.projectile && a.pos?.spot === undefined).length).toBeLessThanOrEqual(20);
     return hashes;
   }
 

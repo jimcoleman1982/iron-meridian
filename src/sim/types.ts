@@ -157,6 +157,30 @@ export interface Projectile {
   riser: number;
 }
 
+/**
+ * A destroyed unit or structure playing out its death (card 304). It stays
+ * in the actor list, marked `dead` (so every system ignores it) and still
+ * holding its cell, for `ticks` ticks so the renderer can play the death
+ * animation; then it is removed and its crew, if any, climbs out.
+ */
+export interface Dying {
+  /** Death kind code (DEATH in src/sim/systems/death.ts): picks the animation. */
+  kind: number;
+  /** Ticks since death, 0 on the tick it died; removed when it reaches `ticks`. */
+  age: number;
+  /** Length of the dying period in ticks. */
+  ticks: number;
+  /** Actor that dealt the killing hit, 0 (NO_ACTOR) when none. Survivors of a building attack it. */
+  killer: ActorId;
+  /**
+   * Hit points of each survivor to spawn at removal, rolled with the sim
+   * RNG at death: at most one for a crewed vehicle (research/02 section
+   * 4.6), up to five for a crewed building (research/03 section 6d). Empty
+   * for none.
+   */
+  crew: number[];
+}
+
 /** A queued path search (src/sim/path/pathQueue.ts). */
 export interface PathRequest {
   id: ActorId;
@@ -187,12 +211,14 @@ export interface Actor {
   /** Present only on projectile actors (card 302). */
   projectile?: Projectile;
   /**
-   * Set when the actor is destroyed (hp reached 0). It stays in the list,
-   * ignored by every system, until the end of the tick, when it is removed
-   * from occupancy and from the actor list (src/sim/systems/damage.ts).
-   * Never present between ticks. Death effects are card 304.
+   * Set when the actor is destroyed (hp reached 0). Every system ignores it
+   * from then on. A projectile is removed at the end of the tick; a unit or
+   * structure carries `dying` and is removed when its dying period ends
+   * (src/sim/systems/death.ts, card 304).
    */
   dead?: true;
+  /** The death in progress (card 304); present exactly when a non-projectile is dead. */
+  dying?: Dying;
 }
 
 export interface PlayerState {
@@ -249,9 +275,9 @@ export interface WorldState {
   overlayType: Uint8Array;
   /** Wall damage level, 0 undamaged. Ore and gem stages stay in map.resStage. */
   overlayLevel: Uint8Array;
-  /** SMUDGE code per cell: bib or crater. */
+  /** SMUDGE code per cell: bib, crater or scorch (card 304). */
   smudge: Uint8Array;
-  /** Crater size or bib piece. */
+  /** Crater or scorch variant, or bib piece. */
   smudgeLevel: Uint8Array;
   /** Set by markCellChanged; zones are rebuilt at the end of the tick. */
   zonesDirty: boolean;

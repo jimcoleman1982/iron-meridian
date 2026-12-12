@@ -66,15 +66,24 @@ export class Selection {
     else this.ids.push(id);
   }
 
-  /** Drops ids that no longer exist. */
+  /** Drops ids that no longer exist or are dying (card 304). */
   prune(state: WorldState): void {
-    this.ids = this.ids.filter((id) => getActor(state, id) !== undefined);
+    this.ids = this.ids.filter((id) => {
+      const a = getActor(state, id);
+      return a !== undefined && !a.dead;
+    });
+  }
+
+  /** Drops one id (a `removed` event, card 304). */
+  remove(id: ActorId): void {
+    const i = this.ids.indexOf(id);
+    if (i >= 0) this.ids.splice(i, 1);
   }
 }
 
-/** An own unit the player may select: it can move (buildings never box-select). */
+/** An own unit the player may select: it can move (buildings never box-select) and is not dying. */
 function selectable(a: Actor, player: PlayerId): boolean {
-  return a.owner === player && a.mobile !== undefined && a.pos !== undefined;
+  return a.owner === player && a.mobile !== undefined && a.pos !== undefined && !a.dead;
 }
 
 /** Click box of a unit in world pixels: a whole cell for vehicles, a small box for infantry on a spot. */
@@ -109,7 +118,7 @@ export function unitAt(state: WorldState, player: PlayerId, wx: number, wy: numb
 export function enemyAt(state: WorldState, player: PlayerId, wx: number, wy: number): ActorId | undefined {
   let found: ActorId | undefined;
   for (const a of state.actors) {
-    if (a.owner === player || !a.health || a.projectile) continue;
+    if (a.owner === player || !a.health || a.projectile || a.dead) continue;
     const b = hitBox(a);
     if (b && wx >= b.x0 && wx < b.x1 && wy >= b.y0 && wy < b.y1) found = a.id;
   }
@@ -123,7 +132,7 @@ export function enemyAt(state: WorldState, player: PlayerId, wx: number, wy: num
 export function actorAt(state: WorldState, wx: number, wy: number): ActorId | undefined {
   let found: ActorId | undefined;
   for (const a of state.actors) {
-    if (!a.health || a.projectile) continue;
+    if (!a.health || a.projectile || a.dead) continue;
     const b = hitBox(a);
     if (b && wx >= b.x0 && wx < b.x1 && wy >= b.y0 && wy < b.y1) found = a.id;
   }
@@ -134,7 +143,7 @@ export function actorAt(state: WorldState, wx: number, wy: number): ActorId | un
 export function armedUnits(state: WorldState, player: PlayerId, ids: readonly ActorId[]): ActorId[] {
   return ids.filter((id) => {
     const a = getActor(state, id);
-    return a !== undefined && a.owner === player && a.weapon !== undefined;
+    return a !== undefined && !a.dead && a.owner === player && a.weapon !== undefined;
   });
 }
 
@@ -173,7 +182,7 @@ export function unitsInBox(state: WorldState, player: PlayerId, r: Rect): ActorI
 export function movers(state: WorldState, player: PlayerId, ids: readonly ActorId[]): ActorId[] {
   return ids.filter((id) => {
     const a = getActor(state, id);
-    return a !== undefined && a.owner === player && a.mobile !== undefined;
+    return a !== undefined && !a.dead && a.owner === player && a.mobile !== undefined;
   });
 }
 
@@ -256,13 +265,25 @@ export class ControlGroups {
     this.groups[n] = [...set].sort((a, b) => a - b);
   }
 
-  /** Live members of group `n`, in id order; dead ones are dropped. */
+  /** Live members of group `n`, in id order; dead and dying ones are dropped. */
   members(n: number, state: WorldState): ActorId[] {
     const g = this.groups[n];
     if (!g) return [];
-    const live = g.filter((id) => getActor(state, id) !== undefined);
+    const live = g.filter((id) => {
+      const a = getActor(state, id);
+      return a !== undefined && !a.dead;
+    });
     this.groups[n] = live;
     return [...live];
+  }
+
+  /** Takes a unit out of its group (a `removed` event, card 304). */
+  remove(id: ActorId): void {
+    for (let g = 0; g < GROUP_COUNT; g++) {
+      const list = this.groups[g]!;
+      const i = list.indexOf(id);
+      if (i >= 0) list.splice(i, 1);
+    }
   }
 
   /** Group digit of a unit, or -1. */
@@ -342,4 +363,20 @@ export class GroupKeys {
     }
     return true;
   }
+}
+
+/**
+ * Card 304: wires the sim's `removed` events to the selection and the
+ * control groups, so a unit whose death has played out leaves both.
+ * Returns the unsubscribe function.
+ */
+export function dropRemovedUnits(
+  bus: { on(kind: 'removed', fn: (e: { id: ActorId }) => void): () => void },
+  selection: Pick<Selection, 'remove'>,
+  groups: Pick<ControlGroups, 'remove'>,
+): () => void {
+  return bus.on('removed', (e) => {
+    selection.remove(e.id);
+    groups.remove(e.id);
+  });
 }
