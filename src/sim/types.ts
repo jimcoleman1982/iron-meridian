@@ -20,6 +20,12 @@ export interface Position {
   y: number;
   /** Cell the actor stands in (for a mover, the cell it left until it reaches the next center). */
   cell: number;
+  /**
+   * Infantry only: the sub-cell spot (0..4, research/02 section 5.5) held in
+   * `cell` through `WorldState.infantrySpots`. Absent for vehicles, which
+   * hold the whole cell through `WorldState.vehicleAt`.
+   */
+  spot?: number;
 }
 
 export interface Health {
@@ -49,10 +55,14 @@ export interface Mobile {
   partial: boolean;
   /** Ticks spent waiting behind another unit for the next cell. */
   blockedTicks: number;
+  /** Re-paths around blocking units since the last finished step. */
+  repaths: number;
   /** Cell the next search treats as blocked (the unit it gave up waiting for), -1 for none. */
   avoid: number;
-  /** Claimed cell being driven into, -1 when standing on a cell center. */
+  /** Claimed cell being driven into, -1 when standing on a cell center (or an infantry spot). */
   nextCell: number;
+  /** Infantry only: the spot claimed in nextCell, -1 otherwise. */
+  nextSpot: number;
   /** Leptons travelled from the current cell center toward nextCell's center. */
   progress: number;
   /** Center-to-center distance of the current step: 256 straight, 362 diagonal. */
@@ -112,8 +122,8 @@ export interface WorldState {
   /**
    * Infantry per sub-cell spot: `infantrySpots[cell * 5 + spot]` holds an
    * actor id, 0 when the spot is free. Spot order: center, top left, top
-   * right, bottom left, bottom right (research/02 section 5.5). Card 203
-   * fills it.
+   * right, bottom left, bottom right (research/02 section 5.5). Infantry
+   * never use `vehicleAt`; vehicles never use these spots (card 203).
    */
   infantrySpots: Int32Array;
   /** OVERLAY code per cell: ore, gems, wall or crate (src/sim/map/cells.ts). */

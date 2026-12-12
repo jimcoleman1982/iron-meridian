@@ -1,14 +1,15 @@
 /**
  * Actors in the tactical view (card 201): a placeholder 32-facing arrow per
  * unit, drawn in code into a small strip texture per owner color, until the
- * real sprite sheets arrive (Phase 6).
+ * real sprite sheets arrive (Phase 6). Infantry draw at half size on their
+ * sub-cell spots (card 203). Selection marks live in selectionLayer.ts.
  *
  * Smooth motion: before each sim tick the layer records every actor's
  * position, and each display frame draws at prev + (current - prev) x alpha,
  * where alpha comes from the fixed-step loop. The sim is never touched; this
  * file only reads state.
  */
-import { Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
+import { Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import { CELL_PX, LEPTONS_PER_CELL, facingTo32 } from '../core/fixed';
 import type { ActorId } from '../core/ids';
 import type { WorldState } from '../sim/types';
@@ -129,21 +130,20 @@ export interface ActorLayerStats {
   drawn: number;
 }
 
+/** Infantry draw the placeholder arrow at half size so five fit a cell on their spots. */
+const INFANTRY_SCALE = 0.5;
+
 export class ActorLayer {
   readonly container = new Container();
   private readonly units = new Container();
-  private readonly marks = new Graphics();
   private readonly framesByOwner: Texture[][] = [];
   private readonly sprites = new Map<ActorId, Sprite>();
   private readonly prev = new Map<ActorId, { x: number; y: number }>();
   private alpha = 1;
   private drawn = 0;
 
-  constructor(
-    private readonly state: WorldState,
-    private readonly selection: SelectionView,
-  ) {
-    this.container.addChild(this.units, this.marks);
+  constructor(private readonly state: WorldState) {
+    this.container.addChild(this.units);
   }
 
   /** Records every actor's position; call right before each sim tick. */
@@ -189,8 +189,6 @@ export class ActorLayer {
   update(viewX: number, viewY: number, viewW: number, viewH: number): void {
     const margin = CELL_PX;
     const live = new Set<ActorId>();
-    const selected = new Set(this.selection.ids);
-    this.marks.clear();
     let drawn = 0;
     for (const a of this.state.actors) {
       if (!a.pos) continue;
@@ -199,6 +197,7 @@ export class ActorLayer {
       if (!sprite) {
         sprite = new Sprite();
         sprite.anchor.set(0.5);
+        if (a.pos.spot !== undefined) sprite.scale.set(INFANTRY_SCALE);
         this.units.addChild(sprite);
         this.sprites.set(a.id, sprite);
       }
@@ -209,7 +208,6 @@ export class ActorLayer {
       drawn++;
       sprite.texture = this.frames(a.owner)[facingTo32(a.facing ?? 0)]!;
       sprite.position.set(Math.round(at.x), Math.round(at.y));
-      if (selected.has(a.id)) this.drawBrackets(Math.round(at.x) - CELL_PX / 2, Math.round(at.y) - CELL_PX / 2);
     }
     for (const [id, sprite] of this.sprites) {
       if (live.has(id)) continue;
@@ -217,23 +215,6 @@ export class ActorLayer {
       this.sprites.delete(id);
     }
     this.drawn = drawn;
-  }
-
-  /** White corner brackets around a selected unit's cell-sized box. */
-  private drawBrackets(x: number, y: number): void {
-    const g = this.marks;
-    const s = CELL_PX;
-    const l = 5;
-    for (const [cx, cy, dx, dy] of [
-      [x, y, 1, 1],
-      [x + s - 1, y, -1, 1],
-      [x, y + s - 1, 1, -1],
-      [x + s - 1, y + s - 1, -1, -1],
-    ] as const) {
-      g.rect(dx > 0 ? cx : cx - l + 1, cy, l, 1);
-      g.rect(cx, dy > 0 ? cy : cy - l + 1, 1, l);
-    }
-    g.fill(0xffffff);
   }
 
   stats(): ActorLayerStats {

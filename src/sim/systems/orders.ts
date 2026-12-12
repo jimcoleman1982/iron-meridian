@@ -3,16 +3,36 @@
  * checked here, inside the sim: unknown ids, actors the player does not own
  * and impossible cells are dropped without effect.
  */
-import { cellCenterLepton, normFacing } from '../../core/fixed';
+import { normFacing } from '../../core/fixed';
 import { NO_ACTOR } from '../../core/ids';
-import { isPassable } from '../map/zones';
+import { CENTER_SPOT, INFANTRY_SPOTS, infantryIn, spotLeptonX, spotLeptonY } from '../map/cells';
+import { isPassable, zoneOf } from '../map/zones';
+import { spreadDestinations, type CellRoom, type DestUnit } from '../path/groupDest';
 import type { Command, ScheduledCommand } from '../commands';
+import type { Actor } from '../types';
 import type { World } from '../world';
 import { addActor, getActor } from '../world';
-import { orderMove } from './movement';
+import { isInfantry, orderMove } from './movement';
 
 function inGrid(world: World, cell: number): boolean {
   return Number.isInteger(cell) && cell >= 0 && cell < world.state.map.w * world.state.map.h;
+}
+
+/**
+ * Room for a new infantry in a cell: the first free spot in spot order
+ * (center first), or -1 when the cell is full or holds another side's
+ * infantry.
+ */
+function spawnSpot(world: World, cell: number, owner: number): number {
+  const state = world.state;
+  let free = -1;
+  for (let s = 0; s < INFANTRY_SPOTS; s++) {
+    const id = state.infantrySpots[cell * INFANTRY_SPOTS + s] ?? NO_ACTOR;
+    if (id === NO_ACTOR) {
+      if (free < 0) free = s;
+    } else if (getActor(state, id)?.owner !== owner) return -1;
+  }
+  return free;
 }
 
 function spawn(world: World, cmd: Extract<Command, { t: 'spawn' }>): void {
@@ -20,13 +40,21 @@ function spawn(world: World, cmd: Extract<Command, { t: 'spawn' }>): void {
   const def = world.rules.unitById[cmd.def];
   if (!def || !state.players[cmd.owner] || !inGrid(world, cmd.cell)) return;
   if (!isPassable(state.map, def.loco, cmd.cell) || state.vehicleAt[cmd.cell] !== NO_ACTOR || state.buildingAt[cmd.cell] !== NO_ACTOR) return;
+  const infantry = def.kind === 'infantry';
+  // Infantry take a free spot; a vehicle needs the cell empty of infantry too.
+  const spot = infantry ? spawnSpot(world, cmd.cell, cmd.owner) : CENTER_SPOT;
+  if (spot < 0 || (!infantry && infantryIn(state, cmd.cell) > 0)) return;
   const w = state.map.w;
-  const x = cmd.cell % w;
   const actor = addActor(state, {
     defId: def.id,
     typeIndex: def.index,
     owner: cmd.owner,
-    pos: { x: cellCenterLepton(x), y: cellCenterLepton((cmd.cell - x) / w), cell: cmd.cell },
+    pos: {
+      x: spotLeptonX(w, cmd.cell, spot),
+      y: spotLeptonY(w, cmd.cell, spot),
+      cell: cmd.cell,
+      ...(infantry ? { spot } : {}),
+    },
     facing: normFacing(Number.isInteger(cmd.facing) ? (cmd.facing ?? 0) : 0),
     health: { hp: def.hp, max: def.hp },
   });
@@ -38,14 +66,17 @@ function spawn(world: World, cmd: Extract<Command, { t: 'spawn' }>): void {
       pathPending: false,
       partial: false,
       blockedTicks: 0,
+      repaths: 0,
       avoid: -1,
       nextCell: -1,
+      nextSpot: -1,
       progress: 0,
       stepLength: 0,
       sub: 0,
     };
   }
-  state.vehicleAt[cmd.cell] = actor.id;
+  if (infantry) state.infantrySpots[cmd.cell * INFANTRY_SPOTS + spot] = actor.id;
+  else state.vehicleAt[cmd.cell] = actor.id;
   world.events.push({ kind: 'spawned', tick: state.tick, id: actor.id, defId: def.id, owner: cmd.owner, cell: cmd.cell });
 }
 
@@ -59,6 +90,63 @@ function move(world: World, player: number, cmd: Extract<Command, { t: 'move' }>
   }
 }
 
+/**
+ * A group move (research/04 section 6, "Group moves"): every unit gets its
+ * own goal cell, handed out in ascending id order by the walking-distance
+ * spiral from the clicked cell (spreadDestinations in groupDest.ts), so the
+ * group spreads out instead of piling on one cell. Each unit then asks the
+ * budgeted path queue for its own path.
+ */
+function moveGroup(world: World, player: number, cmd: Extract<Command, { t: 'moveGroup' }>): void {
+  if (!inGrid(world, cmd.cell) || !Array.isArray(cmd.ids)) return;
+  const state = world.state;
+  const ids = [...new Set(cmd.ids)].filter((id) => Number.isInteger(id)).sort((a, b) => a - b);
+  const movers: Actor[] = [];
+  for (const id of ids) {
+    const a = getActor(state, id);
+    if (a && a.owner === player && a.mobile && a.pos) movers.push(a);
+  }
+  if (movers.length === 0) return;
+  const inGroup = new Set(movers.map((a) => a.id));
+  const map = state.map;
+  const units: DestUnit[] = movers.map((a) => {
+    const m = a.mobile!;
+    return { infantry: isInfantry(world, a), kind: m.loco, zone: zoneOf(map.zones, m.loco, m.nextCell >= 0 ? m.nextCell : a.pos!.cell) };
+  });
+  const dests = spreadDestinations({
+    grid: map,
+    buildingAt: state.buildingAt,
+    goal: cmd.cell,
+    radius: world.rules.constants.retargetRadiusCells,
+    units,
+    room: (cell) => cellRoom(world, player, inGroup, cell),
+  });
+  movers.forEach((a, i) => {
+    const dest = dests[i] ?? -1;
+    if (dest >= 0) orderMove(world, a, dest);
+  });
+}
+
+/**
+ * What a cell can take before a group moves in, ignoring the group's own
+ * members (they are leaving): a vehicle only when no other unit is there;
+ * infantry up to the free spots when no vehicle and no other side's
+ * infantry is there.
+ */
+function cellRoom(world: World, player: number, inGroup: ReadonlySet<number>, cell: number): CellRoom {
+  const state = world.state;
+  const v = state.vehicleAt[cell] ?? NO_ACTOR;
+  if (v !== NO_ACTOR && !inGroup.has(v)) return { vehicle: false, infantry: 0 };
+  let others = 0;
+  for (let s = 0; s < INFANTRY_SPOTS; s++) {
+    const id = state.infantrySpots[cell * INFANTRY_SPOTS + s] ?? NO_ACTOR;
+    if (id === NO_ACTOR || inGroup.has(id)) continue;
+    if (getActor(state, id)?.owner !== player) return { vehicle: false, infantry: 0 };
+    others++;
+  }
+  return { vehicle: others === 0, infantry: INFANTRY_SPOTS - others };
+}
+
 export function executeCommand(world: World, sc: ScheduledCommand): void {
   const cmd = sc.cmd;
   switch (cmd.t) {
@@ -67,6 +155,9 @@ export function executeCommand(world: World, sc: ScheduledCommand): void {
       break;
     case 'move':
       move(world, sc.player, cmd);
+      break;
+    case 'moveGroup':
+      moveGroup(world, sc.player, cmd);
       break;
   }
 }

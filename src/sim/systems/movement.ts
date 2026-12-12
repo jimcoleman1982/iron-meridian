@@ -17,11 +17,20 @@
  *
  * Blocked: by terrain or a building, re-path at once; by another unit, wait
  * `blockedWaitTicks`, then stop if within CloseEnough of the goal or re-path
- * treating that unit's cell as blocked.
+ * treating that unit's cell as blocked. Waiting behind a unit that is
+ * mid-step does not count (it is about to clear the cell or stop in it).
+ * A unit that re-paths around parked units (no order) more than
+ * `blockedRepathLimit` times without finishing a step gives up where it
+ * stands, so a unit boxed in by parked units never dances forever.
+ *
+ * Infantry (card 203) hold one of five fixed spots in a cell instead of the
+ * whole cell (research/02 section 5.5). Entering a cell, an infantry claims
+ * the free spot nearest its current position and walks spot to spot; it
+ * lets go of the old spot on arrival, as a vehicle lets go of its old cell.
  */
 import { cellCenterLepton, facingDelta, facingFromDelta, idiv, isqrt, LEPTONS_PER_CELL, turnToward } from '../../core/fixed';
 import { NO_ACTOR } from '../../core/ids';
-import { INFANTRY_SPOTS } from '../map/cells';
+import { CENTER_SPOT, INFANTRY_SPOTS, nearestFreeSpot, spotLeptonX, spotLeptonY } from '../map/cells';
 import { LOCO_COUNT } from '../map/types';
 import { isPassable, zoneOf } from '../map/zones';
 import { findPath } from '../path/astar';
@@ -106,9 +115,9 @@ export function canEnter(world: World, a: Actor, to: number): MoveResult {
     const a2 = staticOpen(state, m.loco, ty * map.w + fx);
     if (a2 !== 'ok') return a2;
   }
+  // A vehicle holds the whole cell: nobody else enters, infantry included.
   const holder = state.vehicleAt[to] ?? NO_ACTOR;
   if (holder !== NO_ACTOR && holder !== a.id) return 'unit';
-  const def = world.rules.unitById[a.defId];
   const base = to * INFANTRY_SPOTS;
   let infantry = 0;
   let friendly = 0;
@@ -119,8 +128,15 @@ export function canEnter(world: World, a: Actor, to: number): MoveResult {
     if (getActor(state, id)?.owner === a.owner) friendly++;
   }
   if (infantry === 0) return 'ok';
-  if (def?.kind === 'infantry') return infantry < INFANTRY_SPOTS ? 'ok' : 'unit';
-  return def?.crusher === true && friendly === 0 ? 'crush' : 'unit';
+  // Infantry share a cell only with their own side, up to five.
+  if (isInfantry(world, a)) return friendly === infantry && infantry < INFANTRY_SPOTS ? 'ok' : 'unit';
+  // A crusher may drive into enemy infantry (the kill comes with card 205).
+  return world.rules.unitById[a.defId]?.crusher === true && friendly === 0 ? 'crush' : 'unit';
+}
+
+/** True for actors that stand on infantry spots rather than whole cells. */
+export function isInfantry(world: World, a: Actor): boolean {
+  return world.rules.unitById[a.defId]?.kind === 'infantry';
 }
 
 /** Gives a mover a new goal and asks for a path. The current step, if any, is finished first. */
@@ -131,16 +147,35 @@ export function orderMove(world: World, a: Actor, goal: number): void {
   m.path = [];
   m.partial = false;
   m.blockedTicks = 0;
+  m.repaths = 0;
   m.avoid = -1;
   requestPath(world.state, a);
 }
 
-/** Path cost added for a cell held by a unit that is standing still. */
-function standingCost(state: WorldState, self: number, penalty: number, cell: number): number {
-  const id = state.vehicleAt[cell] ?? NO_ACTOR;
-  if (id === NO_ACTOR || id === self) return 0;
+function standingStill(state: WorldState, id: number): boolean {
   const m = getActor(state, id)?.mobile;
-  return m && (m.dest >= 0 || m.nextCell >= 0) ? 0 : penalty;
+  return !(m && (m.dest >= 0 || m.nextCell >= 0));
+}
+
+/**
+ * Path cost added for a cell held by units that are standing still: a
+ * parked vehicle, or (for a vehicle) any parked infantry, or (for infantry)
+ * a cell whose five spots are full.
+ */
+function standingCost(state: WorldState, self: number, infantryMover: boolean, penalty: number, cell: number): number {
+  const id = state.vehicleAt[cell] ?? NO_ACTOR;
+  if (id !== NO_ACTOR && id !== self) return standingStill(state, id) ? penalty : 0;
+  const base = cell * INFANTRY_SPOTS;
+  let count = 0;
+  let parked = false;
+  for (let s = 0; s < INFANTRY_SPOTS; s++) {
+    const other = state.infantrySpots[base + s] ?? NO_ACTOR;
+    if (other === NO_ACTOR || other === self) continue;
+    count++;
+    if (standingStill(state, other)) parked = true;
+  }
+  if (!parked) return 0;
+  return !infantryMover || count >= INFANTRY_SPOTS ? penalty : 0;
 }
 
 /**
@@ -168,6 +203,7 @@ export function planPath(world: World, a: Actor): void {
   }
   m.dest = goal;
   const penalty = k.pathOccupiedCellPenalty;
+  const infantry = isInfantry(world, a);
   const result = findPath({
     grid: map,
     kind,
@@ -176,7 +212,7 @@ export function planPath(world: World, a: Actor): void {
     goal,
     buildingAt: state.buildingAt,
     avoid: m.avoid,
-    extraCost: penalty > 0 ? (cell) => standingCost(state, a.id, penalty, cell) : undefined,
+    extraCost: penalty > 0 ? (cell) => standingCost(state, a.id, infantry, penalty, cell) : undefined,
     nodeLimit: k.pathSearchNodeLimit,
   });
   m.avoid = -1;
@@ -189,11 +225,12 @@ export function planPath(world: World, a: Actor): void {
   }
 }
 
+/** Puts an actor on a cell: at the cell center, or at its infantry spot. */
 function setCenter(p: Position, w: number, cell: number): void {
-  const x = cell % w;
   p.cell = cell;
-  p.x = cellCenterLepton(x);
-  p.y = cellCenterLepton((cell - x) / w);
+  const spot = p.spot ?? CENTER_SPOT;
+  p.x = spotLeptonX(w, cell, spot);
+  p.y = spotLeptonY(w, cell, spot);
 }
 
 function endOrder(world: World, a: Actor, m: Mobile, p: Position, blocked: boolean): void {
@@ -203,6 +240,7 @@ function endOrder(world: World, a: Actor, m: Mobile, p: Position, blocked: boole
   m.pathPending = false;
   m.partial = false;
   m.blockedTicks = 0;
+  m.repaths = 0;
   m.avoid = -1;
   world.events.push({ kind: 'moveArrived', tick: world.state.tick, id: a.id, cell: p.cell, blocked });
 }
@@ -248,9 +286,14 @@ function beginStep(world: World, a: Actor, m: Mobile, p: Position, atRest: boole
     return false;
   }
   if (result === 'unit') {
+    // Behind units that are driving (out of the cell, or into it), wait without
+    // counting: the cell clears or they stop, and only then does the wait run.
+    if (holdersDriving(state, a.id, next)) return false;
     if (++m.blockedTicks >= k.blockedWaitTicks) {
       m.blockedTicks = 0;
-      if (closeEnough(world, p, m.dest)) {
+      // Near the goal, or boxed in by parked units for too many re-paths: stop here.
+      if (holdersParked(state, a.id, next)) m.repaths++;
+      if (closeEnough(world, p, m.dest) || m.repaths > k.blockedRepathLimit) {
         endOrder(world, a, m, p, true);
       } else {
         m.avoid = next;
@@ -260,7 +303,7 @@ function beginStep(world: World, a: Actor, m: Mobile, p: Position, atRest: boole
     }
     return false;
   }
-  // 'ok', or 'crush' (enemy infantry under a crusher; the kill itself comes with card 203).
+  // 'ok', or 'crush' (enemy infantry under a crusher; the kill itself comes with card 205).
   m.blockedTicks = 0;
   const w = state.map.w;
   const want = facingToward(w, p.cell, next);
@@ -273,21 +316,61 @@ function beginStep(world: World, a: Actor, m: Mobile, p: Position, atRest: boole
     a.facing = turnToward(facing, want, turnRate(world, a));
     return false;
   }
-  state.vehicleAt[next] = a.id;
   m.path.pop();
   m.nextCell = next;
   m.progress = 0;
+  if (p.spot !== undefined) {
+    // Infantry: claim the free spot nearest where it stands; the step runs spot to spot.
+    const spot = nearestFreeSpot(state, next, p.x, p.y, a.id);
+    state.infantrySpots[next * INFANTRY_SPOTS + spot] = a.id;
+    m.nextSpot = spot;
+    const sx = spotLeptonX(w, next, spot) - p.x;
+    const sy = spotLeptonY(w, next, spot) - p.y;
+    m.stepLength = isqrt(sx * sx + sy * sy);
+    return true;
+  }
+  state.vehicleAt[next] = a.id;
   const dx = (next % w) - (p.cell % w);
   m.stepLength = dx !== 0 && next - p.cell !== dx ? DIAGONAL_STEP : LEPTONS_PER_CELL;
   return true;
 }
 
-/** Reached the center of nextCell: let go of the old cell. */
+/** True when every unit holding or claiming `cell` (other than `self`) passes `test`. */
+function holdersAll(state: WorldState, self: number, cell: number, test: (m: Mobile | undefined) => boolean): boolean {
+  const v = state.vehicleAt[cell] ?? NO_ACTOR;
+  if (v !== NO_ACTOR && v !== self) return test(getActor(state, v)?.mobile);
+  let any = false;
+  for (let s = 0; s < INFANTRY_SPOTS; s++) {
+    const id = state.infantrySpots[cell * INFANTRY_SPOTS + s] ?? NO_ACTOR;
+    if (id === NO_ACTOR || id === self) continue;
+    if (!test(getActor(state, id)?.mobile)) return false;
+    any = true;
+  }
+  return any;
+}
+
+/** Everyone in the cell is mid-step: it is about to clear (or they stop in it). */
+function holdersDriving(state: WorldState, self: number, cell: number): boolean {
+  return holdersAll(state, self, cell, (m) => (m?.nextCell ?? -1) >= 0);
+}
+
+/** Everyone in the cell is parked with no order: waiting will not help. */
+function holdersParked(state: WorldState, self: number, cell: number): boolean {
+  return holdersAll(state, self, cell, (m) => !m || (m.dest < 0 && m.nextCell < 0));
+}
+
+/** Reached the center (or the claimed spot) of nextCell: let go of the old cell or spot. */
 function finishStep(state: WorldState, a: Actor, m: Mobile, p: Position): void {
-  if (state.vehicleAt[p.cell] === a.id) state.vehicleAt[p.cell] = NO_ACTOR;
+  if (p.spot !== undefined) {
+    const old = p.cell * INFANTRY_SPOTS + p.spot;
+    if (state.infantrySpots[old] === a.id) state.infantrySpots[old] = NO_ACTOR;
+    p.spot = m.nextSpot;
+    m.nextSpot = -1;
+  } else if (state.vehicleAt[p.cell] === a.id) state.vehicleAt[p.cell] = NO_ACTOR;
   setCenter(p, state.map.w, m.nextCell);
   m.nextCell = -1;
   m.progress = 0;
+  m.repaths = 0;
 }
 
 /** Advances one actor by one tick. */
@@ -322,11 +405,13 @@ export function moveActor(world: World, a: Actor): void {
   // Finish any turn left from a shallow bend while driving.
   const want = facingToward(w, p.cell, m.nextCell);
   if (a.facing !== want) a.facing = turnToward(a.facing ?? want, want, turnRate(world, a));
-  // Place the actor along the step from its cell center toward nextCell's center.
-  const fx = cellCenterLepton(p.cell % w);
-  const fy = cellCenterLepton(idiv(p.cell - (p.cell % w), w));
-  const tx = cellCenterLepton(m.nextCell % w);
-  const ty = cellCenterLepton(idiv(m.nextCell - (m.nextCell % w), w));
+  // Place the actor along the step from its cell center (or spot) toward nextCell's.
+  const from = p.spot ?? CENTER_SPOT;
+  const to = p.spot === undefined ? CENTER_SPOT : m.nextSpot;
+  const fx = spotLeptonX(w, p.cell, from);
+  const fy = spotLeptonY(w, p.cell, from);
+  const tx = spotLeptonX(w, m.nextCell, to);
+  const ty = spotLeptonY(w, m.nextCell, to);
   p.x = fx + idiv((tx - fx) * m.progress, m.stepLength);
   p.y = fy + idiv((ty - fy) * m.progress, m.stepLength);
 }

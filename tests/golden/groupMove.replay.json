@@ -1,0 +1,499 @@
+{
+ "description": "30 mixed units (10 medium tanks, 10 light tanks, 10 riflemen) group-moved across the dev map river and back",
+ "map": "dev-flat",
+ "seed": 6550,
+ "ticks": 2310,
+ "hashEvery": 30,
+ "commands": [
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "medium_tank",
+    "owner": 0,
+    "cell": 325,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "medium_tank",
+    "owner": 0,
+    "cell": 293,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "medium_tank",
+    "owner": 0,
+    "cell": 324,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "medium_tank",
+    "owner": 0,
+    "cell": 326,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "medium_tank",
+    "owner": 0,
+    "cell": 357,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "medium_tank",
+    "owner": 0,
+    "cell": 292,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "medium_tank",
+    "owner": 0,
+    "cell": 294,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "medium_tank",
+    "owner": 0,
+    "cell": 356,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "medium_tank",
+    "owner": 0,
+    "cell": 358,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "medium_tank",
+    "owner": 0,
+    "cell": 261,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "light_tank",
+    "owner": 0,
+    "cell": 323,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "light_tank",
+    "owner": 0,
+    "cell": 327,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "light_tank",
+    "owner": 0,
+    "cell": 389,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "light_tank",
+    "owner": 0,
+    "cell": 260,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "light_tank",
+    "owner": 0,
+    "cell": 262,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "light_tank",
+    "owner": 0,
+    "cell": 291,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "light_tank",
+    "owner": 0,
+    "cell": 295,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "light_tank",
+    "owner": 0,
+    "cell": 355,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "light_tank",
+    "owner": 0,
+    "cell": 359,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "light_tank",
+    "owner": 0,
+    "cell": 388,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "rifle_infantry",
+    "owner": 0,
+    "cell": 390,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "rifle_infantry",
+    "owner": 0,
+    "cell": 390,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "rifle_infantry",
+    "owner": 0,
+    "cell": 390,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "rifle_infantry",
+    "owner": 0,
+    "cell": 390,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "rifle_infantry",
+    "owner": 0,
+    "cell": 390,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "rifle_infantry",
+    "owner": 0,
+    "cell": 259,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "rifle_infantry",
+    "owner": 0,
+    "cell": 259,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "rifle_infantry",
+    "owner": 0,
+    "cell": 259,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "rifle_infantry",
+    "owner": 0,
+    "cell": 259,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 0,
+   "player": 0,
+   "cmd": {
+    "t": "spawn",
+    "def": "rifle_infantry",
+    "owner": 0,
+    "cell": 259,
+    "facing": 64
+   }
+  },
+  {
+   "tick": 1,
+   "player": 0,
+   "cmd": {
+    "t": "moveGroup",
+    "ids": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     24,
+     25,
+     26,
+     27,
+     28,
+     29,
+     30
+    ],
+    "cell": 472
+   }
+  },
+  {
+   "tick": 1217,
+   "player": 0,
+   "cmd": {
+    "t": "moveGroup",
+    "ids": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10,
+     11,
+     12,
+     13,
+     14,
+     15,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     24,
+     25,
+     26,
+     27,
+     28,
+     29,
+     30
+    ],
+    "cell": 325
+   }
+  }
+ ],
+ "rulesHash": 2363902733,
+ "hashes": [
+  107053237,
+  2778172640,
+  1585594142,
+  2050737478,
+  678549270,
+  2138978763,
+  4057188014,
+  364714827,
+  12911257,
+  2595009776,
+  12994792,
+  62792352,
+  231206336,
+  140378059,
+  929842483,
+  3905576418,
+  4218137823,
+  4202971734,
+  2333672868,
+  3878394131,
+  3797380633,
+  92356087,
+  4012725511,
+  2711787220,
+  33094607,
+  3489355145,
+  4248305482,
+  1669535330,
+  1091108366,
+  693619173,
+  2125267303,
+  301380173,
+  2151445417,
+  408713913,
+  2190024144,
+  1664803218,
+  3693651014,
+  465154075,
+  3537341166,
+  1299959997,
+  3942423589,
+  3130720745,
+  3568719721,
+  3530713456,
+  490331288,
+  3439739588,
+  735046396,
+  601574735,
+  469273007,
+  3073861881,
+  3422885479,
+  2681963848,
+  2079814786,
+  3582406823,
+  2532930481,
+  3422246294,
+  1083176793,
+  2488927556,
+  1503646693,
+  1297938980,
+  841902362,
+  4177713699,
+  250151457,
+  474661138,
+  264986409,
+  4255220243,
+  3709775694,
+  3881404346,
+  245295588,
+  3307959169,
+  2219651369,
+  4278500660,
+  1026330821,
+  404119382,
+  3949020492,
+  45167295,
+  2826277534
+ ]
+}

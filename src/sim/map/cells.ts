@@ -10,6 +10,7 @@
  * fallen bridge, a dead tree or a changed wall is seen by every path search
  * from the next tick on.
  */
+import { LEPTONS_PER_CELL } from '../../core/fixed';
 import { LOCO, LOCO_COUNT, RES, type GameMap } from './types';
 import { effectiveLand } from './load';
 import { rebuild } from './zones';
@@ -22,6 +23,59 @@ export const OVERLAY = { none: 0, ore: 1, gems: 2, wall: 3, crate: 4 } as const;
 export const SMUDGE = { none: 0, bib: 1, crater: 2 } as const;
 /** Infantry spots per cell (research/02 section 5.5). */
 export const INFANTRY_SPOTS = 5;
+/**
+ * Lepton offset of each infantry spot from the cell's top left corner, in
+ * spot order: center, top left, top right, bottom left, bottom right
+ * (research/02 section 5.5, source ra1-code). Spot 0 is the cell center,
+ * which is also where a vehicle stands.
+ */
+export const SPOT_OFFSET_X: readonly number[] = [128, 64, 192, 64, 192];
+export const SPOT_OFFSET_Y: readonly number[] = [128, 64, 64, 192, 192];
+/** The spot a vehicle "stands on": the center. */
+export const CENTER_SPOT = 0;
+
+/** World lepton position of a spot in a cell. */
+export function spotLeptonX(w: number, cell: number, spot: number): number {
+  return (cell % w) * LEPTONS_PER_CELL + (SPOT_OFFSET_X[spot] ?? LEPTONS_PER_CELL / 2);
+}
+
+export function spotLeptonY(w: number, cell: number, spot: number): number {
+  const x = cell % w;
+  return ((cell - x) / w) * LEPTONS_PER_CELL + (SPOT_OFFSET_Y[spot] ?? LEPTONS_PER_CELL / 2);
+}
+
+/**
+ * The free spot of a cell nearest a lepton point (the original's closest
+ * free spot), ties to the lower spot index; -1 when all five are taken.
+ * A spot held by `self` counts as free.
+ */
+export function nearestFreeSpot(state: Pick<WorldState, 'infantrySpots' | 'map'>, cell: number, x: number, y: number, self = 0): number {
+  const w = state.map.w;
+  let best = -1;
+  let bestD = 0;
+  for (let s = 0; s < INFANTRY_SPOTS; s++) {
+    const id = state.infantrySpots[cell * INFANTRY_SPOTS + s] ?? 0;
+    if (id !== 0 && id !== self) continue;
+    const dx = spotLeptonX(w, cell, s) - x;
+    const dy = spotLeptonY(w, cell, s) - y;
+    const d = dx * dx + dy * dy;
+    if (best < 0 || d < bestD) {
+      best = s;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** Infantry in a cell, not counting `self`. */
+export function infantryIn(state: Pick<WorldState, 'infantrySpots'>, cell: number, self = 0): number {
+  let n = 0;
+  for (let s = 0; s < INFANTRY_SPOTS; s++) {
+    const id = state.infantrySpots[cell * INFANTRY_SPOTS + s] ?? 0;
+    if (id !== 0 && id !== self) n++;
+  }
+  return n;
+}
 
 /** The per-cell arrays a new world starts with, empty. */
 export function createCellLayers(n: number): Pick<

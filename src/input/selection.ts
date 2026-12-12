@@ -1,0 +1,265 @@
+/**
+ * Selection and control groups (card 203, research/06 sections 4, 5 and 7).
+ * UI state only: none of this is in the sim, nothing here is hashed or
+ * saved with the world, and the sim only ever sees the commands it leads to.
+ *
+ * Mouse rules (the 1996 "left click does everything" scheme):
+ * - left click on an own unit selects it (replaces the selection); the
+ *   topmost one wins when several overlap,
+ * - Shift + left click on an own unit toggles it in or out,
+ * - a left drag of more than 4 px draws a box that replaces the selection
+ *   with every own unit whose cell center is inside (Shift does not add),
+ * - left click on the ground with units selected sends them one group move,
+ * - right click never orders; for now it only clears the selection (the
+ *   full cancel chain is card 502).
+ *
+ * Keys: Ctrl + digit assigns the selection to that group, the digit alone
+ * selects the group, Alt + digit selects it and centers the view, and a
+ * second press of the same digit within half a second also centers.
+ */
+import { CELL_PX, LEPTONS_PER_CELL } from '../core/fixed';
+import type { ActorId, PlayerId } from '../core/ids';
+import type { Command } from '../sim/commands';
+import type { Actor, WorldState } from '../sim/types';
+import { getActor } from '../sim/world';
+
+/** A left drag shorter than this (logical px, either axis) is a click. */
+export const DRAG_THRESHOLD_PX = 4;
+/** Second press of the same group digit within this many ms centers the view. */
+export const GROUP_DOUBLE_PRESS_MS = 500;
+export const GROUP_COUNT = 10;
+
+/** Half size of the click box around a unit, in world pixels. */
+const VEHICLE_HALF = CELL_PX / 2;
+const INFANTRY_HALF_W = 5;
+const INFANTRY_HALF_H = 6;
+
+const toPx = (l: number): number => (l * CELL_PX) / LEPTONS_PER_CELL;
+
+/** The local player's selected units, in the order they were picked. */
+export class Selection {
+  ids: ActorId[] = [];
+
+  set(ids: readonly ActorId[]): void {
+    this.ids = [...ids];
+  }
+
+  clear(): void {
+    this.ids = [];
+  }
+
+  has(id: ActorId): boolean {
+    return this.ids.includes(id);
+  }
+
+  /** Adds the unit if absent, removes it if present. */
+  toggle(id: ActorId): void {
+    const i = this.ids.indexOf(id);
+    if (i >= 0) this.ids.splice(i, 1);
+    else this.ids.push(id);
+  }
+
+  /** Drops ids that no longer exist. */
+  prune(state: WorldState): void {
+    this.ids = this.ids.filter((id) => getActor(state, id) !== undefined);
+  }
+}
+
+/** An own unit the player may select: it can move (buildings never box-select). */
+function selectable(a: Actor, player: PlayerId): boolean {
+  return a.owner === player && a.mobile !== undefined && a.pos !== undefined;
+}
+
+/** Click box of a unit in world pixels: a whole cell for vehicles, a small box for infantry on a spot. */
+export function hitBox(a: Actor): { x0: number; y0: number; x1: number; y1: number } | null {
+  if (!a.pos) return null;
+  const x = toPx(a.pos.x);
+  const y = toPx(a.pos.y);
+  const hw = a.pos.spot === undefined ? VEHICLE_HALF : INFANTRY_HALF_W;
+  const hh = a.pos.spot === undefined ? VEHICLE_HALF : INFANTRY_HALF_H;
+  return { x0: x - hw, y0: y - hh, x1: x + hw, y1: y + hh };
+}
+
+/**
+ * The topmost own unit under a world pixel, or undefined. Units draw in id
+ * order, so the highest id under the point is the one on top.
+ */
+export function unitAt(state: WorldState, player: PlayerId, wx: number, wy: number): ActorId | undefined {
+  let found: ActorId | undefined;
+  for (const a of state.actors) {
+    if (!selectable(a, player)) continue;
+    const b = hitBox(a);
+    if (b && wx >= b.x0 && wx < b.x1 && wy >= b.y0 && wy < b.y1) found = a.id;
+  }
+  return found;
+}
+
+export interface Rect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** A rectangle from two corners in any order. */
+export function normalizeRect(ax: number, ay: number, bx: number, by: number): Rect {
+  return { x0: Math.min(ax, bx), y0: Math.min(ay, by), x1: Math.max(ax, bx), y1: Math.max(ay, by) };
+}
+
+/** True when a drag from (ax, ay) to (bx, by) in logical pixels is long enough to be a box. */
+export function isDrag(ax: number, ay: number, bx: number, by: number): boolean {
+  return Math.abs(bx - ax) > DRAG_THRESHOLD_PX || Math.abs(by - ay) > DRAG_THRESHOLD_PX;
+}
+
+/** Own units whose cell center lies inside a world-pixel box (edges included), in id order. */
+export function unitsInBox(state: WorldState, player: PlayerId, r: Rect): ActorId[] {
+  const w = state.map.w;
+  const out: ActorId[] = [];
+  for (const a of state.actors) {
+    if (!selectable(a, player)) continue;
+    const cell = a.pos!.cell;
+    const cx = (cell % w) * CELL_PX + CELL_PX / 2;
+    const cy = Math.floor(cell / w) * CELL_PX + CELL_PX / 2;
+    if (cx >= r.x0 && cx <= r.x1 && cy >= r.y0 && cy <= r.y1) out.push(a.id);
+  }
+  return out;
+}
+
+/** Selected units that can take a move order now. */
+export function movers(state: WorldState, player: PlayerId, ids: readonly ActorId[]): ActorId[] {
+  return ids.filter((id) => {
+    const a = getActor(state, id);
+    return a !== undefined && a.owner === player && a.mobile !== undefined;
+  });
+}
+
+export type ClickResult = { kind: 'select'; ids: ActorId[] } | { kind: 'order'; cmd: Command } | { kind: 'none' };
+
+/**
+ * What a left click at a world pixel means for the local player. Selection
+ * changes are returned as the new id list; orders as the command to issue.
+ */
+export function resolveLeftClick(
+  state: WorldState,
+  player: PlayerId,
+  selected: readonly ActorId[],
+  wx: number,
+  wy: number,
+  shift = false,
+): ClickResult {
+  const map = state.map;
+  const cx = Math.floor(wx / CELL_PX);
+  const cy = Math.floor(wy / CELL_PX);
+  if (cx < 0 || cy < 0 || cx >= map.w || cy >= map.h) return { kind: 'none' };
+  const unit = unitAt(state, player, wx, wy);
+  if (unit !== undefined) {
+    if (!shift) return { kind: 'select', ids: [unit] };
+    return { kind: 'select', ids: selected.includes(unit) ? selected.filter((id) => id !== unit) : [...selected, unit] };
+  }
+  const ids = movers(state, player, selected);
+  if (ids.length === 0) return { kind: 'none' };
+  return { kind: 'order', cmd: { t: 'moveGroup', ids, cell: cy * map.w + cx } };
+}
+
+/**
+ * Ten control groups. A unit belongs to at most one group, as in the
+ * original: assigning it to a new group takes it out of the old one.
+ */
+export class ControlGroups {
+  private readonly groups: ActorId[][] = Array.from({ length: GROUP_COUNT }, () => []);
+
+  /** Puts these units (and only these) in group `n`. */
+  assign(n: number, ids: readonly ActorId[]): void {
+    if (n < 0 || n >= GROUP_COUNT) return;
+    const set = new Set(ids);
+    for (let g = 0; g < GROUP_COUNT; g++) this.groups[g] = this.groups[g]!.filter((id) => !set.has(id));
+    this.groups[n] = [...set].sort((a, b) => a - b);
+  }
+
+  /** Live members of group `n`, in id order; dead ones are dropped. */
+  members(n: number, state: WorldState): ActorId[] {
+    const g = this.groups[n];
+    if (!g) return [];
+    const live = g.filter((id) => getActor(state, id) !== undefined);
+    this.groups[n] = live;
+    return [...live];
+  }
+
+  /** Group digit of a unit, or -1. */
+  groupOf(id: ActorId): number {
+    for (let g = 0; g < GROUP_COUNT; g++) if (this.groups[g]!.includes(id)) return g;
+    return -1;
+  }
+
+  /** Average world-pixel position of the group's live members, or null when empty. */
+  centroid(n: number, state: WorldState): { x: number; y: number } | null {
+    let sx = 0;
+    let sy = 0;
+    let count = 0;
+    for (const id of this.members(n, state)) {
+      const p = getActor(state, id)?.pos;
+      if (!p) continue;
+      sx += toPx(p.x);
+      sy += toPx(p.y);
+      count++;
+    }
+    return count === 0 ? null : { x: sx / count, y: sy / count };
+  }
+}
+
+/** Key state the group handler reads; a KeyboardEvent fits. */
+export interface GroupKeyEvent {
+  code: string;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  metaKey: boolean;
+}
+
+/** Group digit for a key code (Digit0..Digit9 and the numpad), or -1. */
+export function groupDigit(code: string): number {
+  const m = /^(?:Digit|Numpad)([0-9])$/.exec(code);
+  return m ? Number(m[1]) : -1;
+}
+
+/**
+ * Applies group keys to a selection. `center` moves the view; `now` is the
+ * clock in milliseconds (injected so tests can drive it).
+ */
+export class GroupKeys {
+  private lastDigit = -1;
+  private lastTime = Number.NEGATIVE_INFINITY;
+
+  constructor(
+    private readonly groups: ControlGroups,
+    private readonly selection: Selection,
+    private readonly state: () => WorldState,
+    private readonly center: (x: number, y: number) => void,
+    private readonly now: () => number,
+  ) {}
+
+  /** Handles a key press; returns true when it was a group key (the caller then prevents the default). */
+  handle(e: GroupKeyEvent): boolean {
+    const n = groupDigit(e.code);
+    if (n < 0 || e.metaKey) return false;
+    const state = this.state();
+    if (e.ctrlKey) {
+      this.selection.prune(state);
+      this.groups.assign(n, this.selection.ids);
+      this.lastDigit = -1;
+      return true;
+    }
+    const t = this.now();
+    const again = n === this.lastDigit && t - this.lastTime <= GROUP_DOUBLE_PRESS_MS;
+    this.lastDigit = n;
+    this.lastTime = t;
+    const members = this.groups.members(n, state);
+    if (members.length === 0) return true;
+    this.selection.set(members);
+    if (e.altKey || again) {
+      const c = this.groups.centroid(n, state);
+      if (c) this.center(c.x, c.y);
+    }
+    return true;
+  }
+}

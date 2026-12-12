@@ -2,8 +2,8 @@
  * The game renderer: one PixiJS v8 application on WebGL drawing a 640 x 400
  * logical canvas, scaled by a whole number to the window with CSS
  * `image-rendering: pixelated` (set in index.html) and nearest sampling on
- * every texture. Layers: world (terrain, the F4 path overlay, then actors),
- * sidebar, debug readout.
+ * every texture. Layers: world (terrain, the F4 path overlay, actors, then
+ * selection marks), sidebar, debug readout.
  */
 import { Application, Container, Text, TextureSource, type Ticker } from 'pixi.js';
 import { CELL_PX } from '../core/fixed';
@@ -15,6 +15,7 @@ import { createPlaceholderAtlas, type TileAtlas } from './atlas';
 import { Camera, cameraBounds } from './camera';
 import { DebugOverlay } from './debugOverlay';
 import { PathOverlay } from './pathOverlay';
+import { SelectionLayer, type GroupSource } from './selectionLayer';
 import { SidebarPlaceholder } from './sidebar';
 import { TerrainLayer } from './terrainLayer';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH, TACTICAL_HEIGHT, TACTICAL_WIDTH, fitScreen } from './view';
@@ -28,9 +29,11 @@ export class GameRenderer {
   private readonly input: ScrollInputTracker;
   private terrain: TerrainLayer | null = null;
   private actors: ActorLayer | null = null;
+  private marks: SelectionLayer | null = null;
   private paths: PathOverlay | null = null;
   private camera: Camera | null = null;
   private readonly frameHooks: ((dtMs: number) => void)[] = [];
+  private readonly keyHooks: ((e: KeyboardEvent) => void)[] = [];
 
   private constructor(private readonly app: Application) {
     this.atlas = createPlaceholderAtlas();
@@ -44,6 +47,8 @@ export class GameRenderer {
       } else if (e.code === 'F4') {
         e.preventDefault();
         if (!e.repeat) this.paths?.toggle();
+      } else {
+        for (const hook of this.keyHooks) hook(e);
       }
     });
     app.ticker.add(this.frame, this);
@@ -93,17 +98,29 @@ export class GameRenderer {
     if (start) this.camera.centerOn(start.x * CELL_PX + CELL_PX / 2, start.y * CELL_PX + CELL_PX / 2);
   }
 
-  /** Draws a world's actors above the terrain. Returns the layer so the loop can feed it tick snapshots and the blend factor. */
-  attachWorld(state: WorldState, selection: SelectionView): ActorLayer {
+  /**
+   * Draws a world's actors above the terrain, with selection marks on top.
+   * Returns the actor layer so the loop can feed it tick snapshots and the
+   * blend factor, and the selection layer so input can hand it the drag box.
+   */
+  attachWorld(state: WorldState, selection: SelectionView, groups: GroupSource): { actors: ActorLayer; marks: SelectionLayer } {
     this.actors?.destroy();
+    this.marks?.destroy();
     const wasShown = this.paths?.visible ?? false;
     this.paths?.destroy();
     this.paths = new PathOverlay(state, selection);
     if (wasShown) this.paths.toggle();
-    this.actors = new ActorLayer(state, selection);
+    const actors = new ActorLayer(state);
+    this.actors = actors;
+    this.marks = new SelectionLayer(state, selection, groups, (id, x, y) => actors.drawPosition(id, x, y));
     // Path and zone overlay (F4) sits between the terrain and the units.
-    this.world.addChild(this.paths.container, this.actors.container);
-    return this.actors;
+    this.world.addChild(this.paths.container, this.actors.container, this.marks.container);
+    return { actors, marks: this.marks };
+  }
+
+  /** Centers the tactical view on a world pixel (control group recall). */
+  centerView(x: number, y: number): void {
+    this.camera?.centerOn(x, y);
   }
 
   /** True while the F4 path overlay is shown. */
@@ -114,6 +131,11 @@ export class GameRenderer {
   /** Runs `fn` at the start of every display frame with the real milliseconds since the last frame. */
   onFrame(fn: (dtMs: number) => void): void {
     this.frameHooks.push(fn);
+  }
+
+  /** Runs `fn` for every key press the renderer does not use itself (F3, F4). */
+  onKey(fn: (e: KeyboardEvent) => void): void {
+    this.keyHooks.push(fn);
   }
 
   /** The canvas, for input listeners. */
@@ -145,6 +167,7 @@ export class GameRenderer {
       this.terrain.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.paths?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.actors?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
+      this.marks?.update();
       this.sidebar.setView(cam.x, cam.y);
     }
     this.debug.update(dt, this.terrain?.stats() ?? null, cam?.x ?? 0, cam?.y ?? 0, cam?.currentInertia ?? 0);

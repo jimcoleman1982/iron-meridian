@@ -10,6 +10,9 @@ import type { PlayerId } from '../core/ids';
 import { FACING_EAST } from '../core/fixed';
 import type { Command } from '../sim/commands';
 import { SimEventBus } from '../sim/events';
+import { INFANTRY_SPOTS } from '../sim/map/cells';
+import { zoneOf } from '../sim/map/zones';
+import { spreadDestinations } from '../sim/path/groupDest';
 import { loadMap } from '../sim/map/load';
 import type { GameMap } from '../sim/map/types';
 import { defaultRules, type Rules } from '../sim/rules/load';
@@ -77,8 +80,48 @@ export class Game {
 }
 
 /**
+ * The card 203 test force for player 0, in spawn (and so id) order: 10
+ * medium tanks, 10 light tanks, 10 riflemen. Player 1 gets nothing yet.
+ */
+export const TEST_FORCE: readonly { def: string; count: number }[] = [
+  { def: 'medium_tank', count: 10 },
+  { def: 'light_tank', count: 10 },
+  { def: 'rifle_infantry', count: 10 },
+];
+
+/**
+ * Spawn commands for a force arranged around a cell: each unit gets its
+ * cell from the same spread a group move uses (a whole cell per vehicle,
+ * five riflemen per cell), so the force starts packed and tidy.
+ */
+export function forceSpawnCommands(world: World, owner: PlayerId, center: number, force = TEST_FORCE): Command[] {
+  const rules = world.rules;
+  const map = world.state.map;
+  const list: { def: string; infantry: boolean; kind: number }[] = [];
+  for (const f of force) {
+    const def = rules.unitById[f.def];
+    if (!def) continue;
+    for (let i = 0; i < f.count; i++) list.push({ def: def.id, infantry: def.kind === 'infantry', kind: def.loco });
+  }
+  const cells = spreadDestinations({
+    grid: map,
+    buildingAt: world.state.buildingAt,
+    goal: center,
+    radius: rules.constants.retargetRadiusCells,
+    units: list.map((u) => ({ infantry: u.infantry, kind: u.kind, zone: zoneOf(map.zones, u.kind, center) })),
+    room: () => ({ vehicle: true, infantry: INFANTRY_SPOTS }),
+  });
+  const out: Command[] = [];
+  list.forEach((u, i) => {
+    const cell = cells[i] ?? -1;
+    if (cell >= 0) out.push({ t: 'spawn', def: u.def, owner, cell, facing: FACING_EAST });
+  });
+  return out;
+}
+
+/**
  * A game on a map with one player per start (factions alternate west and
- * east). Card 201 setup: player 0 gets one medium tank on its start cell.
+ * east). Card 203 setup: player 0 gets the test force around its start.
  */
 export function createGame(map: GameMap, rules: Rules = defaultRules(), seed = DEFAULT_SEED): Game {
   const factions = rules.factions.map((f) => f.id);
@@ -89,7 +132,7 @@ export function createGame(map: GameMap, rules: Rules = defaultRules(), seed = D
   if (players.length === 0) players.push({ faction: factions[0] ?? 'concord', credits: rules.flags.defaultCredits });
   const world = createWorld({ rules, map, seed, players });
   const start = map.starts[0];
-  if (start) world.enqueue({ tick: 0, player: 0, cmd: { t: 'spawn', def: 'medium_tank', owner: 0, cell: start.cell, facing: FACING_EAST } });
+  if (start) for (const cmd of forceSpawnCommands(world, 0, start.cell)) world.enqueue({ tick: 0, player: 0, cmd });
   return new Game(world, 0);
 }
 

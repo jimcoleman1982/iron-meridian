@@ -521,6 +521,7 @@ export const RulesSchema = v.strictObject({
     pathSearchNodeLimit: ConstantSchema,
     pathOccupiedCellPenalty: ConstantSchema,
     blockedWaitTicks: ConstantSchema,
+    blockedRepathLimit: ConstantSchema,
     closeEnoughLeptons: ConstantSchema,
     retargetRadiusCells: ConstantSchema,
     turnWhileDrivingMaxFacing: ConstantSchema,

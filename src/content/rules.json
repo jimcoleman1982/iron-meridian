@@ -80,6 +80,7 @@
     },
     "pathOccupiedCellPenalty": {"value": 40, "source": "ours", "note": "Extra path cost (10 is one straight cell) for a cell held by a unit that is standing still"},
     "blockedWaitTicks": {"value": 8, "source": "ours", "note": "research/04 section 6: ticks a unit waits behind another unit before it re-paths around it"},
+    "blockedRepathLimit": {"value": 6, "source": "ours", "note": "Re-paths around parked units (units with no order) a mover tries without finishing a step before it stops where it stands, so a unit boxed in by parked units does not try forever"},
     "closeEnoughLeptons": {"value": 704, "source": "ra1-rules", "note": "CloseEnough 2.75 cells: a mover blocked this near its goal stops there"},
     "retargetRadiusCells": {"value": 64, "source": "ours", "note": "How far the spiral looks for the nearest reachable cell when the goal is unreachable"},
     "turnWhileDrivingMaxFacing": {

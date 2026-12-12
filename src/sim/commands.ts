@@ -12,8 +12,14 @@ import type { ActorId, PlayerId } from '../core/ids';
 export type Command =
   /** Puts a unit on the map. Scenario setup and tests; the player bar will not offer it. */
   | { t: 'spawn'; def: string; owner: PlayerId; cell: number; facing?: number }
-  /** Orders units to drive to a cell. */
-  | { t: 'move'; ids: ActorId[]; cell: number };
+  /** Orders units to drive to one cell (every unit aims at the same cell). */
+  | { t: 'move'; ids: ActorId[]; cell: number }
+  /**
+   * Group move (card 203): each unit gets its own goal cell spiraling out
+   * from `cell`, so a group spreads out at the goal. What a left click on
+   * the ground sends.
+   */
+  | { t: 'moveGroup'; ids: ActorId[]; cell: number };
 
 export type CommandType = Command['t'];
 

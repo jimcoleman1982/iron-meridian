@@ -15,7 +15,16 @@ npm test           # unit tests (Vitest, Node environment)
 npm run typecheck  # strict TypeScript, plus a no-DOM check of src/sim and src/core
 npm run lint       # ESLint, including the simulation fences
 npm run build      # production build into dist/, ends with the banned-name check
+npm run golden:update  # regenerate the golden replays in tests/golden/ (see below)
 ```
+
+## Golden replays
+
+`tests/golden/*.replay.json` are recorded games: a map, a seed, a rules hash, a command log and the world hash every 30 ticks. `npm test` plays each one back twice and fails if any hash differs, which catches any change to how the simulation turns out. When a change is meant to alter the outcome (new movement rules, new content numbers), run `npm run golden:update` and commit the new files together with the change that caused them. Never update a golden to make an unexplained failure go away.
+
+## Controls (so far)
+
+Left click selects an own unit, Shift + left click toggles one, a left drag boxes a group, left click on the ground moves the selection, right click clears it. Ctrl + 0..9 assigns a control group, 0..9 selects it, Alt + 0..9 (or pressing the digit twice quickly) centers the view on it. Edge or arrow keys scroll, F3 shows the debug readout, F4 the path and zone overlay.
 
 ## License
 

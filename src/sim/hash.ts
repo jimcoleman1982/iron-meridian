@@ -13,12 +13,12 @@ import type { RngState } from '../core/rng';
 import type { Actor, WorldState } from './types';
 
 /** Actor fields mixed into the hash, in this order. */
-export const ACTOR_HASH_FIELDS = ['id', 'typeIndex', 'owner', 'x', 'y', 'facing', 'hp'] as const;
+export const ACTOR_HASH_FIELDS = ['id', 'typeIndex', 'owner', 'x', 'y', 'spot', 'facing', 'hp'] as const;
 
 export type HashedActorField = (typeof ACTOR_HASH_FIELDS)[number];
 
 /** Movement fields mixed in, in this order, for actors that can move (cards 201 and 202). */
-export const MOVE_HASH_FIELDS = ['dest', 'nextCell', 'progress', 'sub', 'pathLength', 'pathPending', 'blockedTicks', 'avoid'] as const;
+export const MOVE_HASH_FIELDS = ['dest', 'nextCell', 'nextSpot', 'progress', 'sub', 'pathLength', 'pathPending', 'blockedTicks', 'repaths', 'avoid'] as const;
 export type HashedMoveField = (typeof MOVE_HASH_FIELDS)[number];
 
 export type HashableActor = Readonly<Record<HashedActorField, number>> & {
@@ -112,6 +112,8 @@ export function hashableActor(a: Actor): HashableActor {
     owner: a.owner,
     x: a.pos?.x ?? 0,
     y: a.pos?.y ?? 0,
+    // Infantry spot; -1 for vehicles and actors without a position.
+    spot: a.pos?.spot ?? -1,
     facing: a.facing ?? 0,
     hp: a.health?.hp ?? 0,
     ...(m
@@ -119,11 +121,13 @@ export function hashableActor(a: Actor): HashableActor {
           move: {
             dest: m.dest,
             nextCell: m.nextCell,
+            nextSpot: m.nextSpot,
             progress: m.progress,
             sub: m.sub,
             pathLength: m.path.length,
             pathPending: m.pathPending ? 1 : 0,
             blockedTicks: m.blockedTicks,
+            repaths: m.repaths,
             avoid: m.avoid,
           },
         }

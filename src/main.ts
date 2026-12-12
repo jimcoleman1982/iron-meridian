@@ -1,6 +1,7 @@
 import { GameLoop } from './game/loop';
 import { loadSession, mapUrlFromQuery } from './game/session';
-import { MouseOrders, Selection } from './input/mouse';
+import { MouseOrders } from './input/mouse';
+import { ControlGroups, GroupKeys, Selection } from './input/selection';
 import { GameRenderer } from './render/renderer';
 
 async function boot(): Promise<void> {
@@ -14,21 +15,27 @@ async function boot(): Promise<void> {
     renderer.setMap(session.map);
     const game = session.game;
     const selection = new Selection();
-    // Card 201: the local player's first unit starts selected.
-    game.bus.on('spawned', (e) => {
-      if (e.owner === game.localPlayer && selection.ids.length === 0) selection.set([e.id]);
-    });
-    const actors = renderer.attachWorld(game.world.state, selection);
+    const groups = new ControlGroups();
+    const { actors, marks } = renderer.attachWorld(game.world.state, selection, groups);
     const loop = new GameLoop(() => {
       actors.capture();
       game.step();
     });
-    renderer.onFrame((dtMs) => actors.setAlpha(loop.advance(dtMs).alpha));
+    const mouse = new MouseOrders(renderer.canvas, renderer, game, selection);
+    marks.drag = mouse;
+    renderer.onFrame((dtMs) => {
+      actors.setAlpha(loop.advance(dtMs).alpha);
+      // The view may scroll under a drag: keep the band anchored in the world.
+      mouse.refreshDrag();
+    });
+    const keys = new GroupKeys(groups, selection, () => game.world.state, (x, y) => renderer.centerView(x, y), () => performance.now());
+    renderer.onKey((e) => {
+      if (keys.handle(e)) e.preventDefault();
+    });
     // Single player: hold the game while the tab is hidden.
     document.addEventListener('visibilitychange', () => {
       loop.paused = document.hidden;
     });
-    new MouseOrders(renderer.canvas, renderer, game, selection);
     renderer.setStatus('');
   } catch (e) {
     console.error(e);

@@ -23,7 +23,8 @@
     "maps": "tsx tools/compile-map.ts",
     "atlas": "tsx assets/palette/generate.ts && tsx tools/pack.ts && tsx tools/contact-sheet.ts",
     "preview:art": "tsx tools/contact-sheet.ts",
-    "maps:manifest": "tsx tools/map-manifest.ts"
+    "maps:manifest": "tsx tools/map-manifest.ts",
+    "golden:update": "tsx tools/golden-update.ts"
   },
   "dependencies": {
     "pixi.js": "8.23.0",
