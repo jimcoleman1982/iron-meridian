@@ -15,7 +15,8 @@
     "typecheck": "node node_modules/typescript7/bin/tsc -p tsconfig.json --noEmit && node node_modules/typescript7/bin/tsc -p tsconfig.sim.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "gen:trig": "tsx tools/gen-trig-tables.ts"
   },
   "dependencies": {
     "pixi.js": "8.23.0"
@@ -25,6 +26,7 @@
     "@types/node": "26.6.12",
     "eslint": "10.17.0",
     "globals": "17.15.0",
+    "tsx": "4.23.15",
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",
     "typescript7": "npm:typescript@7.0.2",
