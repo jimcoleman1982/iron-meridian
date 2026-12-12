@@ -1,19 +1,25 @@
 /**
  * Texture atlases.
  *
- * `TileAtlas` feeds the terrain layer. Today it wraps the code-generated
- * placeholder tileset; card 603 swaps in packed terrain behind the same
- * interface.
+ * `TileAtlas` is the code-generated placeholder tileset (card 107). The
+ * terrain layer draws with it until the real terrain tiles (card 603) are
+ * loaded, and keeps it if they never load.
  *
  * `SpriteAtlas` loads `assets/atlas.json` and its sheets (written by
  * tools/pack.ts, schema in ./atlasData.ts) into nearest-sampled textures,
  * builds house-color copies of remappable sheets per active player ramp,
- * and answers `getFrame(spriteId, anim, facing, step, ramp)`.
+ * and answers `getFrame(spriteId, anim, facing, step, ramp)`. Both the
+ * atlas and the sheets resolve through the content-hashed asset manifest
+ * (card 109), so a rebuilt atlas is never served stale.
+ *
+ * `loadTerrainAtlas(theater)` is the shared, cached load the terrain layer
+ * uses: only that theater's terrain sheet and the wall sheet.
  */
 import { BufferImageSource, ImageSource, Rectangle, Texture, type TextureSource } from 'pixi.js';
 import * as v from 'valibot';
-import { RES } from '../sim/map/types';
-import { AtlasSchema, checkAtlas, facingIndex, resolveFrameIndex, type AtlasDoc, type SpriteDef } from './atlasData';
+import { resolveAssetUrl } from '../game/assetUrls';
+import { RES, type Theater } from '../sim/map/types';
+import { AtlasSchema, checkAtlas, facingIndex, resolveFrameIndex, type AtlasDoc, type SheetDef, type SpriteDef } from './atlasData';
 import { HouseColors } from './houseColors';
 import { buildPlaceholderTileset, type Frame, type TilesetImage } from './placeholderTiles';
 
@@ -84,13 +90,19 @@ export interface SpriteAtlasOptions {
   /** Player ramps to prepare, such as `steelBlue` and `oxblood`. */
   ramps?: readonly string[];
   fetcher?: typeof fetch;
+  /** Sheets to load (default all). Sprites on other sheets answer `getFrame` with null. */
+  sheets?: (sheet: SheetDef) => boolean;
+  /** Decodes a fetched sheet; tests replace it (default createImageBitmap). */
+  decode?: (blob: Blob) => Promise<ImageBitmap>;
 }
 
-async function loadImage(url: string, fetcher: typeof fetch): Promise<ImageBitmap> {
+// No color management or premultiply, so key colors survive byte for byte.
+const decodeBitmap = (blob: Blob): Promise<ImageBitmap> => createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+
+async function loadImage(url: string, fetcher: typeof fetch, decode: (blob: Blob) => Promise<ImageBitmap>): Promise<ImageBitmap> {
   const res = await fetcher(url);
   if (!res.ok) throw new Error(`could not fetch sheet ${url} (HTTP ${res.status})`);
-  // No color management or premultiply, so key colors survive byte for byte.
-  return createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  return decode(await res.blob());
 }
 
 export class SpriteAtlas {
@@ -102,17 +114,24 @@ export class SpriteAtlas {
     private readonly house: HouseColors,
   ) {}
 
-  /** Loads atlas.json under `<baseUrl>assets/` and every sheet it names. */
+  /**
+   * Loads `atlas.json` and the sheets it names from under `<baseUrl>assets/`,
+   * each through the content-hashed asset manifest when there is one.
+   */
   static async load(baseUrl: string, opts: SpriteAtlasOptions = {}): Promise<SpriteAtlas> {
     const fetcher = opts.fetcher ?? fetch.bind(globalThis);
-    const root = `${baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`}assets/`;
-    const res = await fetcher(`${root}atlas.json`, { cache: 'no-cache' });
+    const resolve = (path: string): Promise<string> => resolveAssetUrl(path, baseUrl, fetcher);
+    const atlasUrl = await resolve('atlas.json');
+    // A hashed name may be cached for ever; the plain fallback must revalidate.
+    const res = await fetcher(atlasUrl, atlasUrl.endsWith('/assets/atlas.json') ? { cache: 'no-cache' } : {});
     if (!res.ok) throw new Error(`could not fetch atlas (HTTP ${res.status})`);
     const doc = v.parse(AtlasSchema, await res.json());
     const problems = checkAtlas(doc);
     if (problems.length > 0) throw new Error(`atlas.json is inconsistent: ${problems.slice(0, 5).join('; ')}`);
     const images = new Map<string, ImageBitmap>();
-    await Promise.all(doc.sheets.map(async (s) => images.set(s.id, await loadImage(`${root}${s.file}`, fetcher))));
+    const wanted = doc.sheets.filter((s) => opts.sheets?.(s) ?? true);
+    const decode = opts.decode ?? decodeBitmap;
+    await Promise.all(wanted.map(async (s) => images.set(s.id, await loadImage(await resolve(s.file), fetcher, decode))));
     const sources = new Map<string, TextureSource>();
     for (const [id, img] of images) sources.set(id, new ImageSource({ resource: img, scaleMode: 'nearest', label: id }));
     const house = new HouseColors(doc, images);
@@ -120,8 +139,10 @@ export class SpriteAtlas {
     return new SpriteAtlas(doc, sources, house);
   }
 
+  /** True when the atlas lists the sprite and its sheet was loaded. */
   has(spriteId: string): boolean {
-    return spriteId in this.doc.sprites;
+    const sp = this.doc.sprites[spriteId];
+    return sp !== undefined && this.sources.has(sp.sheet);
   }
 
   sprite(spriteId: string): SpriteDef | undefined {
@@ -166,4 +187,31 @@ export class SpriteAtlas {
     this.house.destroy();
     for (const s of this.sources.values()) s.destroy();
   }
+}
+
+// ---------------------------------------------------------------- terrain
+
+const terrainLoads = new Map<string, Promise<SpriteAtlas | null>>();
+
+/** Sheets the terrain layer draws from: the theater's tiles and the walls. */
+export function terrainSheet(theater: Theater): (sheet: SheetDef) => boolean {
+  return (sheet) => sheet.id.startsWith(`terrain_${theater}`) || sheet.id.startsWith('walls');
+}
+
+/**
+ * The terrain tiles for a theater, loaded once per base URL and theater and
+ * shared. Resolves to null (and logs a warning) when loading fails, so the
+ * caller keeps its placeholder tiles.
+ */
+export function loadTerrainAtlas(theater: Theater, baseUrl: string): Promise<SpriteAtlas | null> {
+  const key = `${baseUrl}|${theater}`;
+  let pending = terrainLoads.get(key);
+  if (!pending) {
+    pending = SpriteAtlas.load(baseUrl, { sheets: terrainSheet(theater) }).catch((e: unknown) => {
+      console.warn('Terrain tiles did not load; keeping placeholder tiles.', e);
+      return null;
+    });
+    terrainLoads.set(key, pending);
+  }
+  return pending;
 }

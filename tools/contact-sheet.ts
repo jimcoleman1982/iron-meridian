@@ -262,11 +262,14 @@ export function renderPreview(atlas: AtlasDoc, images: Map<string, SheetImage>, 
   return out;
 }
 
-/** Sprite ids that get their own preview (shadow siblings are drawn under their owner). */
+/**
+ * Sprite ids that get their own preview (shadow siblings are drawn under
+ * their owner). Terrain tiles are reviewed as composites by tools/tiles.ts.
+ */
 export function previewIds(atlas: AtlasDoc): string[] {
   const shadows = new Set(Object.values(atlas.sprites).flatMap((s) => (s.shadow ? [s.shadow] : [])));
   return Object.keys(atlas.sprites)
-    .filter((id) => !shadows.has(id))
+    .filter((id) => !shadows.has(id) && !id.startsWith('terrain.'))
     .sort();
 }
 

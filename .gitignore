@@ -11,3 +11,6 @@ voice/raw/
 build/
 public/assets/maps/manifest.json
 public/assets/maps/*.*.json
+public/assets/manifest.json
+public/assets/atlas.*.json
+public/assets/sheets/*.*.png

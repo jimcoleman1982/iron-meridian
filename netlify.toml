@@ -22,3 +22,10 @@
   for = "/assets/maps/manifest.json"
   [headers.values]
     Cache-Control = "no-cache"
+
+# The sprite atlas and its sheets are served under content-hashed names
+# too (tools/asset-manifest.ts); their manifest must revalidate as well.
+[[headers]]
+  for = "/assets/manifest.json"
+  [headers.values]
+    Cache-Control = "no-cache"

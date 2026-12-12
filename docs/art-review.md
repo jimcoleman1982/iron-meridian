@@ -48,3 +48,33 @@ A clipping report (`modelReport()`) is checked by the tests and is empty. Shadow
 - Sprite lookup: `sprites[`${faction}.${id}.body`] ?? sprites[`shared.${id}.body`]`. Structures that both factions build have a design per faction. Shared units, walls, barrels and mines are `shared`, except `concord.sandbag`, `directorate.wire_fence`, `concord.av_mine` and `directorate.ap_mine`.
 - The cruiser has one rotating turret amidships. Its second gun position is not modeled, because the atlas has one `mountOffset` per turret and no per-facing mount table.
 - `npm run atlas` renders in about 3 s. The contact sheets take most of the remaining minute or so.
+
+## Card 603: terrain autotiles, two theaters (2026-12-12)
+
+Generator: `assets/src/tiles/{kit,ground,props,index}.ts`, registered in `tools/pack.ts`. Autotiler: `src/render/tileset.ts`. Review composites: `npm run preview:tiles` (last step of `npm run atlas`) writes `build/preview/tiles.<theater>.{shore,river,cliff,sand,road,props,bridges,mix}.png` and `devmap.<theater>.png` (1x) plus `.2x`. 407 sprites per theater (shore, river and ford at 4 frames, ore and gems at 3 variants as frames), one sheet each (`terrain_temperate0`, `terrain_snow0`, 1024 x 523).
+
+### Rules the tiles follow
+
+- All transitions (shore, river, ford, sand, cliff, sand fringe) use the 47-mask blob set, including cliffs (the card asked for 16; 47 removes the inner-corner notch a 16-mask set leaves). Roads use 16 connection masks.
+- One distance field per mask, built per tile quarter from the three neighbors at that corner, so two tiles always agree along a shared edge (a unit test checks every 4 x 3 neighborhood). Edge noise and all ground noise are periodic over 24 px; noise lattices share their border rows between variants.
+- Snow is the same shapes through repainted ramps picked from the existing palette (`PAINTS` in kit.ts). The palette is unchanged.
+- Trees are 36 x 48 with pivot [0, 24]: trunk in the object cell, canopy over the cell to the north, shadow 12 px east. Tree shadows are their own sprites (`treeshadow.<k>`) because `<id>.shadow` would break the four-part id rule.
+
+### What was reviewed and what changed
+
+| Reviewed | Finding | Change |
+|---|---|---|
+| Shore mask sheet, temperate | Joins were continuous, but grass showed a 24 px grid and the lake read as a square pool with a straight sand edge. | Weaker shared-edge noise octaves; larger corner radius (11) and noisier bands; a sand fringe overlay on land next to water or beach so the lip never ends on a cell edge. |
+| Water in the dev map lake | Wave crests repeated the same figure in every tile. | Crests replaced by short shimmering dashes placed per variant. |
+| Cliff mask sheet | Continuous, but plateau tops showed a waffle pattern. | Flatter top texture; cracks only on interior variants. |
+| Beach against grass | A thin light outline along the border. | Beach side no longer draws grass; the fringe on the grass side makes the ragged edge. |
+| River, ford, road, bridges, ore 0..11, gems, trees, craters, scorch | Read at 1x. Ore grows from a few specks to a dense field. Trees are distinct by silhouette. | Road widened to 13 px; dirt patches made larger, rarer and mixed with grass. |
+| Snow theater, all sets and the dev map | White and grey-blue snow, dark pines with snow caps, dark roads, blue-cast water. Snow dirt patches were too dark. | Lighter snow dirt and water ramps. |
+| Mixed seeded map, both theaters | A river stepping only diagonally shows as separate pools: blob masks never join cells through a corner. | None in the tiles. Map authors must join river cells through an edge (worth a compiler warning). |
+
+### Weakest, for a later pass
+
+1. Rock reads as rounded boulders more than stepped cliff ridges.
+2. Water touching rock or road draws a sand lip; there is no shore-cliff set.
+3. Ore at high stages stains the full cell, so dense fields show cell edges.
+4. The radar still uses placeholder land colors.
