@@ -42,6 +42,7 @@ import type { Actor, StructureState, WorldState } from '../types';
 import type { World } from '../world';
 import { addActor, getActor } from '../world';
 import { releaseOccupancy } from './damage';
+import { consumeReadyStructure, structureReadyInSlot } from './production';
 
 /**
  * Structure states (`StructureState.state`). placing names a finished
@@ -283,11 +284,11 @@ export function createStructure(world: World, def: StructureRules, owner: Player
 
 /**
  * True when the player's structure production slot holds a finished item
- * of this def. Production is card 403, so nothing is ever ready yet; until
- * then only `rules.flags.debugCommands` lets placeStructure through.
+ * of this def (card 403). Without it only `rules.flags.debugCommands` lets
+ * placeStructure through (free placement for tests and the dev session).
  */
-export function structureReady(_state: WorldState, _player: PlayerId, _defId: string): boolean {
-  return false;
+export function structureReady(state: WorldState, player: PlayerId, defId: string): boolean {
+  return structureReadyInSlot(state.players[player], defId);
 }
 
 /** Takes an actor out of the world at once (an MCV that deployed): occupancy, buckets, list, path queue. */
@@ -313,10 +314,13 @@ export function placeStructureCommand(world: World, player: PlayerId, cmd: Extra
   };
   const def = placeableDef(world.rules, cmd.def);
   if (!def) return refuse('unknown');
-  if (!structureReady(state, player, def.id) && !world.rules.flags.debugCommands) return refuse('notReady');
+  const fromSlot = structureReady(state, player, def.id);
+  if (!fromSlot && !world.rules.flags.debugCommands) return refuse('notReady');
   const result = canPlace(state, world.rules, def.id, cmd.cell, player);
   if (!result.ok) return refuse(result.reason);
   createStructure(world, def, player, cmd.cell, STRUCTURE_STATE.building);
+  // Card 403: placing takes the finished structure out of the slot, which frees it for the next build.
+  if (fromSlot) consumeReadyStructure(world, player);
 }
 
 /** Top-left cell of the construction yard an MCV standing on `cell` deploys into, or -1 off the map. */

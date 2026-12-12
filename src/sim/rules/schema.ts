@@ -486,6 +486,11 @@ export type TerrainDef = v.InferOutput<typeof TerrainSchema>;
 const ConstantSchema = v.strictObject({ value: Int, source: SourceSchema, note: v.optional(Text) });
 const FlagSchema = v.strictObject({ value: v.boolean(), source: SourceSchema, note: v.optional(Text) });
 const IntSettingSchema = ConstantSchema;
+const IntListSettingSchema = v.strictObject({
+  value: v.pipe(v.array(Int), v.minLength(1)),
+  source: SourceSchema,
+  note: v.optional(Text),
+});
 const DifficultyListSchema = v.strictObject({
   value: v.array(v.picklist(DIFFICULTIES)),
   source: SourceSchema,
@@ -521,6 +526,9 @@ export const RulesSchema = v.strictObject({
     maxMapCells: ConstantSchema,
     buildTicksPer1000Credits: ConstantSchema,
     productionPaymentSteps: ConstantSchema,
+    productionMaxTicksPerStep: ConstantSchema,
+    buildQueueMaxItems: ConstantSchema,
+    insufficientFundsAlertTicks: ConstantSchema,
     lowPowerFloorPercent: ConstantSchema,
     lowPowerCeilingPercent: ConstantSchema,
     harshLowPowerMinDivisor: ConstantSchema,
@@ -635,6 +643,10 @@ export const RulesSchema = v.strictObject({
     playerReturnFire: FlagSchema,
     /** Human players' units scatter on their own when hit by something they cannot answer. False is the original. */
     playerScatter: FlagSchema,
+    /** Skirmish tech setting 0 to 10 a player gets when the setup names none (card 403). */
+    defaultTechSetting: IntSettingSchema,
+    /** Internal tech level per skirmish tech setting, indexed by the setting (card 403). */
+    techLevelBySetting: IntListSettingSchema,
     /** Skirmish starting credits. */
     defaultCredits: IntSettingSchema,
     /** Difficulties at which the AI sees the whole map. */

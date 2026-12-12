@@ -30,7 +30,10 @@
  * typecheck until it is placed here. Actor components, players, commands
  * and path requests are copied generically (any plain JSON data), so a new
  * component is saved without changes here; it must still be listed in
- * src/sim/hash.ts.
+ * src/sim/hash.ts. Card 403's production state (queues, primaries, tech
+ * level, build biases, options, funds alert) lives on the players and is
+ * saved that way; PLAYER_HASH_COVERAGE and PRODUCTION_ITEM_HASH_COVERAGE in
+ * hash.ts list it.
  */
 import { createRng } from '../core/rng';
 import { INFANTRY_SPOTS, rebuildDerivedLayers } from './map/cells';

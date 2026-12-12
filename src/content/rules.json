@@ -11,6 +11,21 @@
       "note": "Build time factor 0.72: ticks = cost x 0.72 (0.8 minutes per 1000 credits at 900 ticks per minute), then house biases, divided by factory count, then the low power multiplier"
     },
     "productionPaymentSteps": {"value": 54, "source": "ra1-code"},
+    "productionMaxTicksPerStep": {
+      "value": 255,
+      "source": "ra1-code",
+      "note": "research/01 section 2.2: a production step lasts 1 to 255 ticks, so any item takes at least 54 ticks (3.6 s) and at most 13770"
+    },
+    "buildQueueMaxItems": {
+      "value": 5,
+      "source": "ours",
+      "note": "Card 403: items one production category may hold when the buildQueue flag is on. The original holds one; with the flag off this is not used"
+    },
+    "insufficientFundsAlertTicks": {
+      "value": 1800,
+      "source": "ours",
+      "note": "Card 403: the insufficientFunds event fires at most once per 2 game minutes per player, like the advisor cooldown"
+    },
     "lowPowerFloorPercent": {
       "value": 50,
       "source": "ra1-code",
@@ -187,6 +202,16 @@
       "value": false,
       "source": "ra1-rules",
       "note": "card 303: off (the original) means a human player's units never scatter by themselves when hit; AI units do"
+    },
+    "defaultTechSetting": {
+      "value": 10,
+      "source": "ra1-code",
+      "note": "Card 403: the skirmish tech setting 1 to 10; 10 (the default) unlocks everything (research/01 sections 5 and 6)"
+    },
+    "techLevelBySetting": {
+      "value": [2, 2, 4, 5, 7, 8, 9, 10, 11, 12, 13],
+      "source": "ra1-code",
+      "note": "Internal tech level for each skirmish tech setting 0 to 10 (research/01 section 5, research/03 section 9)"
     },
     "defaultCredits": {
       "value": 10000,

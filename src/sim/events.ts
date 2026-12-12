@@ -43,7 +43,8 @@ export type SimEvent =
   | (At & { kind: 'fired'; id: ActorId; weapon: string; x: number; y: number; barrel: number; target: ActorId; projectile: ActorId })
   /** A shot landed at x, y in leptons (card 302): where a projectile burst or a hitscan shot struck. */
   | (At & { kind: 'impact'; weapon: string; source: ActorId; x: number; y: number })
-  | (At & { kind: 'unitProduced'; id: ActorId; owner: PlayerId; defId: string })
+  /** A produced unit left its factory (card 403): `id` is the new unit, `factory` the structure it came out of. */
+  | (At & { kind: 'unitProduced'; id: ActorId; owner: PlayerId; defId: string; factory: ActorId })
   /**
    * A structure was put on the map (card 401): placed by a player, deployed
    * from an MCV, or set down by scenario setup. `cell` is the footprint's
@@ -60,8 +61,34 @@ export type SimEvent =
   | (At & { kind: 'deployed'; id: ActorId; structure: ActorId; owner: PlayerId })
   /** An MCV could not deploy where it stands (card 401); `reason` as for placementRefused, or moving. */
   | (At & { kind: 'deployRefused'; id: ActorId; owner: PlayerId; reason: string })
-  /** A structure finished building and waits for placement. */
+  /** A structure finished building and waits in the structure slot for placement (card 403). */
   | (At & { kind: 'structureReady'; owner: PlayerId; defId: string })
+  /**
+   * Production started (card 403), or a held item resumed (`resumed`).
+   * `ticks` is the build time fixed for the remaining steps' rate.
+   * `category` is a production category name (structure, infantry, vehicle, aircraft, vessel).
+   */
+  | (At & { kind: 'buildStarted'; player: PlayerId; category: string; defId: string; ticks: number; resumed: boolean })
+  /** One of the 54 pay-as-you-go steps was paid (card 403): for the sidebar clock wipe. */
+  | (At & { kind: 'buildProgress'; player: PlayerId; category: string; defId: string; step: number; steps: number })
+  /** The player put an item on hold (card 403). */
+  | (At & { kind: 'productionHeld'; player: PlayerId; category: string; defId: string })
+  /**
+   * An item was cancelled and `refund` (everything spent on it) returned
+   * (card 403). `reason`: player (a cancel command), or the BuildReason
+   * that ended it (factory, prerequisite, techLevel ...) when access was lost.
+   */
+  | (At & { kind: 'productionCancelled'; player: PlayerId; category: string; defId: string; refund: number; reason: string })
+  /**
+   * A queueBuild was refused (card 403): busy (the category already holds
+   * an item), funds (cannot pay the first step), or a BuildReason from
+   * src/sim/systems/techTree.ts. For "unable to comply, building in progress".
+   */
+  | (At & { kind: 'buildRefused'; player: PlayerId; defId: string; reason: string })
+  /** Defs the player can build now and could not at the end of the last tick, in content order (card 403). */
+  | (At & { kind: 'newOptions'; player: PlayerId; ids: string[] })
+  /** Defs the player could build at the end of the last tick and no longer can (card 403). */
+  | (At & { kind: 'optionsLost'; player: PlayerId; ids: string[] })
   | (At & { kind: 'harvesterIdle'; id: ActorId })
   /** A cell's ore or gems ran out (card 404 emits it; the AI's economy manager listens). */
   | (At & { kind: 'oreDepleted'; cell: number })
@@ -73,6 +100,7 @@ export type SimEvent =
   | (At & { kind: 'lowPower'; player: PlayerId })
   /** The player has been fully powered again for powerRestoredDelayTicks after a lowPower (card 402). */
   | (At & { kind: 'powerRestored'; player: PlayerId })
+  /** Production waits for money (card 403): a step or a start could not be paid. At most once per insufficientFundsAlertTicks per player. */
   | (At & { kind: 'insufficientFunds'; player: PlayerId });
 
 export type SimEventKind = SimEvent['kind'];
@@ -96,6 +124,13 @@ export const SIM_EVENT_KINDS = [
   'deployed',
   'deployRefused',
   'structureReady',
+  'buildStarted',
+  'buildProgress',
+  'productionHeld',
+  'productionCancelled',
+  'buildRefused',
+  'newOptions',
+  'optionsLost',
   'harvesterIdle',
   'oreDepleted',
   'enemySighted',

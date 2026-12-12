@@ -13,6 +13,7 @@ import type { World } from '../world';
 import { DAMAGE_OVERRIDES, MISSION } from '../rules/schema';
 import { getActor } from '../world';
 import { applyDamage } from './damage';
+import { cancelBuildCommand, holdBuildCommand, queueBuildCommand, setPrimaryCommand } from './production';
 import { assignAttack, scatterUnit, setMission, standUp } from './missions';
 import { haltMove, isInfantry, orderMove } from './movement';
 import { spawnUnit } from './spawn';
@@ -236,6 +237,18 @@ export function executeCommand(world: World, sc: ScheduledCommand): void {
       break;
     case 'deploy':
       deployCommand(world, sc.player, cmd);
+      break;
+    case 'queueBuild':
+      queueBuildCommand(world, sc.player, cmd);
+      break;
+    case 'holdBuild':
+      holdBuildCommand(world, sc.player, cmd);
+      break;
+    case 'cancelBuild':
+      cancelBuildCommand(world, sc.player, cmd);
+      break;
+    case 'setPrimary':
+      setPrimaryCommand(world, sc.player, cmd);
       break;
   }
 }

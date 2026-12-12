@@ -259,6 +259,42 @@ export interface Actor {
   structure?: StructureState;
 }
 
+/**
+ * One thing being built (card 403, research/01 section 2.1). The cost is
+ * paid in `productionPaymentSteps` (54) steps, each charging what is left
+ * over the steps left, so `spent` is exactly what a cancel refunds. The
+ * build time is fixed in `ticks` when the item starts or resumes; `clock`
+ * counts toward the next step in 1/steps of a tick, so the 54 steps take
+ * exactly `ticks` ticks between them with no rounding drift.
+ */
+export interface ProductionItem {
+  /** Unit or structure def id. */
+  defId: string;
+  /** PRODUCTION_STATE code (src/sim/systems/production.ts): building, held, ready or queued. */
+  state: number;
+  /** Steps paid for, 0..productionPaymentSteps. */
+  step: number;
+  /** Money paid so far; a cancel refunds exactly this. */
+  spent: number;
+  /** Full price, fixed when the item is queued. */
+  cost: number;
+  /** Build ticks for all the steps at the rate fixed when the item started or resumed (at least 1 per step). */
+  ticks: number;
+  /** Progress toward the next step: every tick adds the step count, a step is due when it reaches `ticks`. */
+  clock: number;
+  /** True while the due step waits for money (the sidebar shows it as on hold for funds). */
+  waiting: boolean;
+}
+
+/**
+ * A player's production for one category (card 403). One item in the
+ * original (rules flag buildQueue false); a longer queue is a data change:
+ * only `items[0]` ever builds, the rest wait as queued.
+ */
+export interface ProductionQueue {
+  items: ProductionItem[];
+}
+
 export interface PlayerState {
   id: PlayerId;
   /** Faction id from factions.json. */
@@ -312,6 +348,21 @@ export interface PlayerState {
   powerAlert: boolean;
   /** Ticks in a row the house has been fully powered while powerAlert is set; powerRestored fires at powerRestoredDelayTicks. */
   powerSteadyTicks: number;
+  // ---- Production (card 403, src/sim/systems/production.ts and techTree.ts). ----
+  /** Internal tech level (research/01 section 5): defs with a higher techLevel cannot be built. Set from the skirmish tech setting. */
+  techLevel: number;
+  /** Country build time bias in percent, 100 normal (research/01 section 2.3). */
+  countryBuildPercent: number;
+  /** Difficulty build time bias in percent, 100 normal. */
+  difficultyBuildPercent: number;
+  /** One queue per production category, in PRODUCTION_CATEGORIES order (structure, infantry, vehicle, aircraft, vessel). */
+  production: ProductionQueue[];
+  /** Primary factory per category, same order: the structure id units leave from, 0 when none chosen yet. */
+  primaryFactory: number[];
+  /** The defs the player could build at the end of the last tick, in content order: the newOptions and optionsLost events diff against it. */
+  options: string[];
+  /** Tick of the last insufficientFunds event, -1 for never: the event fires at most once per insufficientFundsAlertTicks. */
+  fundsAlertTick: number;
 }
 
 /**

@@ -8,6 +8,8 @@ import type { ActorId, PlayerId } from '../core/ids';
 import { NO_ACTOR } from '../core/ids';
 import { createCellLayers, initCellLayers } from './map/cells';
 import { createBuckets } from './spatial';
+import { emptyPrimaries, emptyProduction } from './systems/production';
+import { techLevelForSetting } from './systems/techTree';
 import type { GameMap } from './map/types';
 import type { Rules } from './rules/load';
 import { compareScheduled, type CommandInput, type ScheduledCommand } from './commands';
@@ -32,7 +34,10 @@ export interface World {
 
 export interface PlayerSetup {
   faction: string;
+  /** Starting credits; skirmish setup passes rules.flags.defaultCredits (src/game/replay.ts). */
   credits: number;
+  /** Skirmish tech setting 0 to 10 (card 403); default rules.flags.defaultTechSetting. */
+  techSetting?: number;
   /** Computer-controlled (card 303); default false, a human player. */
   ai?: boolean;
 }
@@ -65,6 +70,14 @@ export function createWorldState(setup: WorldSetup): WorldState {
     padReloadPercent: 100,
     powerAlert: false,
     powerSteadyTicks: 0,
+    // Card 403: production starts empty; options fill in on the first tick.
+    techLevel: techLevelForSetting(setup.rules, p.techSetting ?? setup.rules.flags.defaultTechSetting),
+    countryBuildPercent: 100,
+    difficultyBuildPercent: 100,
+    production: emptyProduction(),
+    primaryFactory: emptyPrimaries(),
+    options: [],
+    fundsAlertTick: -1,
   }));
   const state: WorldState = {
     version: 1,

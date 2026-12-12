@@ -195,8 +195,10 @@ describe('low power effects (card 402)', () => {
     const { plant, radar, factory, pillbox } = base(world);
     run(world, 1);
     expect([plant, radar, factory, pillbox].map((a) => a.structure!.active)).toEqual([true, true, false, true]);
-    factory.structure!.producing = true;
-    run(world, 1);
+    // Card 403 sets producing while the factory builds something.
+    world.state.players[0]!.credits = 5000;
+    command(world, 0, { t: 'queueBuild', def: 'light_tank' });
+    expect(factory.structure!.producing).toBe(true);
     expect(factory.structure!.active).toBe(true);
     command(world, 1, { t: 'damage', id: plant.id, amount: 300, warhead: 'super' });
     expect(world.state.players[0]!.lowPower).toBe(true);

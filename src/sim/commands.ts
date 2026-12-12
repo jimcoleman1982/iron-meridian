@@ -5,7 +5,7 @@
  * command itself (ownership, terrain, ...) and silently drops what fails;
  * nothing from input is trusted.
  *
- * Later cards add produce, sell and the rest.
+ * Card 403 adds the production commands; later cards add sell and the rest.
  */
 import type { ActorId, PlayerId } from '../core/ids';
 import type { DamageOverride } from './rules/schema';
@@ -54,6 +54,24 @@ export type Command =
    * commands; and when canPlace passes. The structure starts its build-up.
    */
   | { t: 'placeStructure'; def: string; cell: number }
+  /**
+   * Production (card 403): start building a unit or structure in its
+   * category's slot, or resume it when the slot holds the same def on hold.
+   * Refused (buildRefused) when the slot is busy, the tech tree forbids it,
+   * or the first step cannot be paid.
+   */
+  | { t: 'queueBuild'; def: string }
+  /** Puts the category's building item on hold; the money spent stays spent. */
+  | { t: 'holdBuild'; category: string }
+  /**
+   * Cancels the category's item and refunds everything spent on it. As the
+   * original's right click: a building item is put on hold first and a
+   * second cancel ends it; a held or ready item ends at once. `now` ends
+   * any item at once (the AI and the command bar).
+   */
+  | { t: 'cancelBuild'; category: string; now?: boolean }
+  /** Makes a finished factory the primary one of its category: produced units leave from it (double click, card 403). */
+  | { t: 'setPrimary'; id: ActorId }
   /** Deploy (D key, or a click on the selected MCV itself, card 401): the MCV becomes its construction yard. */
   | { t: 'deploy'; id: ActorId }
   /** Stop (S key, card 303): drop the target and the move, guard where each unit stands. */

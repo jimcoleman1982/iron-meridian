@@ -15,6 +15,7 @@ import { updateMission } from './systems/missions';
 import { moveActor, planPath } from './systems/movement';
 import { updateProjectile } from './systems/projectiles';
 import { updatePower } from './systems/power';
+import { updateProduction } from './systems/production';
 import { updateStructure } from './systems/structures';
 import { updateWeapon } from './systems/weapons';
 import type { SimEvent } from './events';
@@ -60,8 +61,14 @@ function objectsPhase(world: World): void {
 /** Ore growth and spread (card 404). */
 function mapPhase(_world: World): void {}
 
-/** Production queues (card 403). */
-function factoriesPhase(_world: World): void {}
+/**
+ * Production queues (card 403): access checks and refunds, the
+ * pay-as-you-go steps, finished units leaving their factory, the
+ * producing flags and the options events, player by player.
+ */
+function factoriesPhase(world: World): void {
+  updateProduction(world);
+}
 
 /**
  * House economy, power and support power timers (cards 402 and 1002).

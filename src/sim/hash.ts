@@ -18,7 +18,7 @@
 import { fnvBigInt, fnvBool, fnvInit, fnvInt, fnvString, type Fnv } from '../core/hash';
 import type { RngState } from '../core/rng';
 import type { GameMap } from './map/types';
-import type { Actor, Dying, Health, InfantryState, Mission, Mobile, PlayerState, Position, Projectile, StructureState, Weapon, WorldState } from './types';
+import type { Actor, Dying, Health, InfantryState, Mission, Mobile, PlayerState, Position, ProductionItem, Projectile, StructureState, Weapon, WorldState } from './types';
 
 /**
  * How the hash treats a field:
@@ -118,7 +118,34 @@ export const PLAYER_HASH_COVERAGE: { readonly [K in keyof PlayerState]-?: HashCo
   // The advisor latch and its count are history, not derivable from the structures.
   powerAlert: 'hashed',
   powerSteadyTicks: 'hashed',
+  // Card 403: the tech level and build biases are set at setup but decide what and how fast a player
+  // builds, so they are hashed; the queues are covered item by item (PRODUCTION_ITEM_HASH_COVERAGE).
+  techLevel: 'hashed',
+  countryBuildPercent: 'hashed',
+  difficultyBuildPercent: 'hashed',
+  production: 'component',
+  primaryFactory: 'hashed',
+  // Last tick's buildable list: it only decides the newOptions and optionsLost events, which are output
+  // and never read back, and it is the tech tree's answer for the structures as they stood. Saved, not hashed.
+  options: 'derived',
+  // The insufficientFunds rate limit: only decides an event, hashed anyway since it is history.
+  fundsAlertTick: 'hashed',
 };
+
+/** Every ProductionItem field (card 403). Adding one fails the typecheck here until it is listed. */
+export const PRODUCTION_ITEM_HASH_COVERAGE: { readonly [K in keyof ProductionItem]-?: HashCoverage } = {
+  defId: 'hashed',
+  state: 'hashed',
+  step: 'hashed',
+  spent: 'hashed',
+  cost: 'hashed',
+  ticks: 'hashed',
+  clock: 'hashed',
+  waiting: 'hashed',
+};
+
+/** Production item fields mixed in after the def key, in this order (waiting as 0 or 1). */
+export const PRODUCTION_ITEM_HASH_FIELDS = ['state', 'step', 'spent', 'cost', 'ticks', 'clock'] as const satisfies readonly (keyof ProductionItem)[];
 
 /**
  * Every actor field and every field of every component. Adding a field to
@@ -304,6 +331,13 @@ export interface HashablePlayer {
   readonly powerDrain?: number;
   readonly powerAlert?: boolean;
   readonly powerSteadyTicks?: number;
+  /** Card 403: tech level, build biases (absent counts as 100), the funds alert tick (absent -1), primaries and queues (absent empty). */
+  readonly techLevel?: number;
+  readonly countryBuildPercent?: number;
+  readonly difficultyBuildPercent?: number;
+  readonly fundsAlertTick?: number;
+  readonly primaryFactory?: readonly number[];
+  readonly production?: readonly { readonly items: readonly Readonly<ProductionItem>[] }[];
 }
 
 export interface HashableWorld {
@@ -360,6 +394,23 @@ export function hashWorld(w: HashableWorld): number {
     h = fnvInt(h, p.powerDrain ?? 0);
     h = fnvBool(h, p.powerAlert === true);
     h = fnvInt(h, p.powerSteadyTicks ?? 0);
+    h = fnvInt(h, p.techLevel ?? 0);
+    h = fnvInt(h, p.countryBuildPercent ?? 100);
+    h = fnvInt(h, p.difficultyBuildPercent ?? 100);
+    h = fnvBigInt(h, p.fundsAlertTick ?? -1);
+    const primaries = p.primaryFactory ?? [];
+    h = fnvInt(h, primaries.length);
+    for (const id of primaries) h = fnvInt(h, id);
+    const queues = p.production ?? [];
+    h = fnvInt(h, queues.length);
+    for (const q of queues) {
+      h = fnvInt(h, q.items.length);
+      for (const item of q.items) {
+        h = fnvInt(h, defKey(item.defId));
+        for (const f of PRODUCTION_ITEM_HASH_FIELDS) h = fnvBigInt(h, item[f]);
+        h = fnvBool(h, item.waiting);
+      }
+    }
   }
 
   h = fnvInt(h, w.actors.length);
