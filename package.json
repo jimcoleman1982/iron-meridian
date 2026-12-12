@@ -19,7 +19,8 @@
     "test:watch": "vitest",
     "validate": "tsx tools/validate-rules.ts",
     "check:names": "tsx tools/check-banned-names.ts",
-    "gen:trig": "tsx tools/gen-trig-tables.ts"
+    "gen:trig": "tsx tools/gen-trig-tables.ts",
+    "maps": "tsx tools/compile-map.ts"
   },
   "dependencies": {
     "pixi.js": "8.23.0",
