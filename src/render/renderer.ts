@@ -2,8 +2,10 @@
  * The game renderer: one PixiJS v8 application on WebGL drawing a 640 x 400
  * logical canvas, scaled by a whole number to the window with CSS
  * `image-rendering: pixelated` (set in index.html) and nearest sampling on
- * every texture. Layers: world (terrain, the F4 path overlay, actors, death
- * effects, then selection marks and health bars), sidebar, debug readout.
+ * every texture. Layers: world (terrain, smudges: bibs, craters, scorch
+ * marks (card 401), the F4 path overlay, actors with structures under the
+ * units, death effects, the structure placement ghost (card 401), then
+ * selection marks and health bars), sidebar, debug readout.
  */
 import { Application, Container, Text, TextureSource, type Ticker } from 'pixi.js';
 import { CELL_PX } from '../core/fixed';
@@ -12,7 +14,10 @@ import type { WorldState } from '../sim/types';
 import type { Rules } from '../sim/rules/load';
 import { ScrollInputTracker } from '../input/scrollInput';
 import { ActorLayer, type SelectionView } from './actorLayer';
-import { createPlaceholderAtlas, type TileAtlas } from './atlas';
+import { createPlaceholderAtlas, loadStructureAtlas, type TileAtlas } from './atlas';
+import { FACTION_RAMPS } from './houseColors';
+import { PlacementLayer } from './placementLayer';
+import { SmudgeLayer } from './smudgeLayer';
 import { Camera, cameraBounds } from './camera';
 import { DebugOverlay } from './debugOverlay';
 import { EffectsLayer } from './effectsLayer';
@@ -33,6 +38,8 @@ export class GameRenderer {
   private actors: ActorLayer | null = null;
   private marks: SelectionLayer | null = null;
   private effects: EffectsLayer | null = null;
+  private smudges: SmudgeLayer | null = null;
+  private ghost: PlacementLayer | null = null;
   private paths: PathOverlay | null = null;
   private camera: Camera | null = null;
   private readonly frameHooks: ((dtMs: number) => void)[] = [];
@@ -111,21 +118,37 @@ export class GameRenderer {
    * Returns the actor layer so the loop can feed it tick snapshots and the
    * blend factor, and the selection layer so input can hand it the drag box.
    */
-  attachWorld(state: WorldState, selection: SelectionView, groups: GroupSource, rules: Rules | null = null): { actors: ActorLayer; marks: SelectionLayer } {
+  attachWorld(
+    state: WorldState,
+    selection: SelectionView,
+    groups: GroupSource,
+    rules: Rules | null = null,
+    localPlayer = 0,
+  ): { actors: ActorLayer; marks: SelectionLayer; ghost: PlacementLayer } {
     this.actors?.destroy();
     this.effects?.destroy();
     this.marks?.destroy();
+    this.smudges?.destroy();
+    this.ghost?.destroy();
     const wasShown = this.paths?.visible ?? false;
     this.paths?.destroy();
     this.paths = new PathOverlay(state, selection);
     if (wasShown) this.paths.toggle();
     const actors = new ActorLayer(state, rules);
     this.actors = actors;
+    // Card 401: structure art in each player's house colors, shared across worlds once loaded.
+    const ramps = state.players.map((p) => FACTION_RAMPS[p.faction]).filter((r): r is string => r !== undefined);
+    void loadStructureAtlas(import.meta.env.BASE_URL, ramps).then((art) => {
+      if (this.actors === actors) actors.useStructureArt(art);
+    });
     this.effects = new EffectsLayer(state, actors);
+    this.smudges = new SmudgeLayer(state);
+    this.ghost = new PlacementLayer(state, rules, localPlayer);
     this.marks = new SelectionLayer(state, selection, groups, (id, x, y) => actors.drawPosition(id, x, y), rules);
-    // Path and zone overlay (F4) sits between the terrain and the units; death effects (card 304) above the units.
-    this.world.addChild(this.paths.container, this.actors.container, this.effects.container, this.marks.container);
-    return { actors, marks: this.marks };
+    // Smudges (card 401) lie on the terrain; the path and zone overlay (F4) sits between the terrain and the units;
+    // death effects (card 304) above the units, then the placement ghost (card 401) and the selection marks.
+    this.world.addChild(this.smudges.container, this.paths.container, this.actors.container, this.effects.container, this.ghost.container, this.marks.container);
+    return { actors, marks: this.marks, ghost: this.ghost };
   }
 
   /** Centers the tactical view on a world pixel (control group recall). */
@@ -175,9 +198,11 @@ export class GameRenderer {
       cam.update(dt, this.input.read());
       this.world.position.set(-cam.x, -cam.y);
       this.terrain.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
+      this.smudges?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.paths?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.actors?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.effects?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
+      this.ghost?.update();
       this.marks?.update();
       this.sidebar.setView(cam.x, cam.y);
     }

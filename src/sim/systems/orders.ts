@@ -16,6 +16,7 @@ import { applyDamage } from './damage';
 import { assignAttack, scatterUnit, setMission, standUp } from './missions';
 import { haltMove, isInfantry, orderMove } from './movement';
 import { spawnUnit } from './spawn';
+import { deployCommand, placeStructureCommand, spawnStructure } from './structures';
 
 function inGrid(world: World, cell: number): boolean {
   return Number.isInteger(cell) && cell >= 0 && cell < world.state.map.w * world.state.map.h;
@@ -23,6 +24,11 @@ function inGrid(world: World, cell: number): boolean {
 
 function spawn(world: World, cmd: Extract<Command, { t: 'spawn' }>): void {
   if (!inGrid(world, cmd.cell)) return;
+  if (typeof cmd.def === 'string' && !world.rules.unitById[cmd.def] && world.rules.structureById[cmd.def]) {
+    // Card 401: a structure, set down finished with its top-left at the cell.
+    spawnStructure(world, cmd.def, cmd.owner, cmd.cell);
+    return;
+  }
   const mission = isOrderable(cmd.mission) ? cmd.mission : 'guard';
   spawnUnit(world, cmd.def, cmd.owner, cmd.cell, { facing: cmd.facing, mission: MISSION[mission], home: mission === 'hunt' ? -1 : cmd.cell });
 }
@@ -224,6 +230,12 @@ export function executeCommand(world: World, sc: ScheduledCommand): void {
       break;
     case 'damage':
       debugDamage(world, cmd);
+      break;
+    case 'placeStructure':
+      placeStructureCommand(world, sc.player, cmd);
+      break;
+    case 'deploy':
+      deployCommand(world, sc.player, cmd);
       break;
   }
 }

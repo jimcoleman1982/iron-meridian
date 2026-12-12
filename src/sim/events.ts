@@ -44,6 +44,22 @@ export type SimEvent =
   /** A shot landed at x, y in leptons (card 302): where a projectile burst or a hitscan shot struck. */
   | (At & { kind: 'impact'; weapon: string; source: ActorId; x: number; y: number })
   | (At & { kind: 'unitProduced'; id: ActorId; owner: PlayerId; defId: string })
+  /**
+   * A structure was put on the map (card 401): placed by a player, deployed
+   * from an MCV, or set down by scenario setup. `cell` is the footprint's
+   * top-left cell. A placed or deployed structure starts its build-up.
+   */
+  | (At & { kind: 'structurePlaced'; id: ActorId; owner: PlayerId; defId: string; cell: number })
+  /**
+   * A placeStructure command was refused (card 401): `reason` is a
+   * PlaceReason from src/sim/systems/structures.ts (the first blocked cell's
+   * reason, adjacency, or notReady). For the advisor's "cannot deploy here".
+   */
+  | (At & { kind: 'placementRefused'; player: PlayerId; defId: string; cell: number; reason: string })
+  /** An MCV turned into a construction yard (card 401): `id` is the MCV (removed), `structure` the new yard. */
+  | (At & { kind: 'deployed'; id: ActorId; structure: ActorId; owner: PlayerId })
+  /** An MCV could not deploy where it stands (card 401); `reason` as for placementRefused, or moving. */
+  | (At & { kind: 'deployRefused'; id: ActorId; owner: PlayerId; reason: string })
   /** A structure finished building and waits for placement. */
   | (At & { kind: 'structureReady'; owner: PlayerId; defId: string })
   | (At & { kind: 'harvesterIdle'; id: ActorId })
@@ -71,6 +87,10 @@ export const SIM_EVENT_KINDS = [
   'fired',
   'impact',
   'unitProduced',
+  'structurePlaced',
+  'placementRefused',
+  'deployed',
+  'deployRefused',
   'structureReady',
   'harvesterIdle',
   'oreDepleted',

@@ -4,12 +4,18 @@
  * selection.ts: left click selects or orders a group move, a left drag of
  * more than 4 px box-selects, Shift + click toggles, Ctrl (or Cmd), Alt and
  * Ctrl + Alt clicks force fire, force move and area guard (card 303), right
- * click clears the selection and never orders. The full cursor resolver is
- * card 502.
+ * click clears the selection and never orders. Card 401: while a structure
+ * is being placed (placement.ts) the pointer moves its ghost, left click
+ * places it and right click leaves placement before anything else; a click
+ * on the selected MCV deploys it. The full cursor resolver is card 502.
  */
 import type { PlayerId } from '../core/ids';
 import type { Command } from '../sim/commands';
+import type { Rules } from '../sim/rules/load';
+import type { PlaceResult } from '../sim/systems/structures';
 import type { WorldState } from '../sim/types';
+import { getActor } from '../sim/world';
+import type { Placement } from './placement';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH, TACTICAL_HEIGHT, TACTICAL_WIDTH } from '../render/view';
 import { isDrag, normalizeRect, resolveLeftClick, Selection, unitsInBox, type Rect } from './selection';
 
@@ -21,7 +27,7 @@ export interface MouseTarget {
 }
 
 export interface OrderSink {
-  readonly world: { readonly state: WorldState };
+  readonly world: { readonly state: WorldState; readonly rules?: Rules };
   readonly localPlayer: PlayerId;
   issue(cmd: Command): void;
 }
@@ -37,12 +43,15 @@ export class MouseOrders implements DragView {
   private press: { lx: number; ly: number; wx: number; wy: number; shift: boolean; ctrl: boolean; alt: boolean; dragging: boolean } | null = null;
   private last = { lx: 0, ly: 0 };
   dragRect: Rect | null = null;
+  /** Called when a placement click lands on an illegal spot (the advisor's "cannot deploy here"). */
+  onPlacementRefused: ((result: PlaceResult) => void) | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly view: MouseTarget,
     private readonly game: OrderSink,
     private readonly selection: Selection,
+    private readonly placement: Placement | null = null,
   ) {
     const on = <K extends keyof WindowEventMap>(target: Window | HTMLCanvasElement, type: K, fn: (e: WindowEventMap[K]) => void): void => {
       target.addEventListener(type, fn as EventListener);
@@ -74,22 +83,39 @@ export class MouseOrders implements DragView {
     const p = this.logical(e.clientX, e.clientY);
     if (!p) return;
     if (e.button === 2) {
-      // Right click: never an order. Cancels a drag, else clears the selection.
-      if (this.press) this.cancel();
+      // Right click: never an order. Leaves placement first (card 401), then cancels a drag, else clears the selection.
+      if (this.placement?.active) this.placement.cancel();
+      else if (this.press) this.cancel();
       else this.selection.clear();
       return;
     }
     if (e.button !== 0) return;
     const w = this.view.screenToWorld(p.lx, p.ly);
     if (!w) return;
+    if (this.placement?.active) {
+      this.placeAt(w);
+      return;
+    }
     this.press = { lx: p.lx, ly: p.ly, wx: w.x, wy: w.y, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, dragging: false };
     this.last = p;
   }
 
+  /** A left click while placing a structure: place it on a legal spot, else stay and report why. */
+  private placeAt(w: { x: number; y: number }): void {
+    const placement = this.placement!;
+    const rules = this.game.world.rules;
+    if (!rules) return;
+    placement.hover(w);
+    const r = placement.click(this.game.world.state, rules, this.game.localPlayer);
+    if (r.kind === 'place') this.game.issue(r.cmd);
+    else if (r.kind === 'refused') this.onPlacementRefused?.(r.result);
+  }
+
   private move(e: PointerEvent): void {
+    const p = this.logical(e.clientX, e.clientY);
+    if (p && this.placement) this.placement.hover(this.view.screenToWorld(p.lx, p.ly));
     const press = this.press;
     if (!press) return;
-    const p = this.logical(e.clientX, e.clientY);
     if (!p) return;
     this.last = p;
     if (!press.dragging && isDrag(press.lx, press.ly, p.lx, p.ly)) press.dragging = true;
@@ -114,9 +140,14 @@ export class MouseOrders implements DragView {
       this.refreshDrag();
       if (this.dragRect) this.selection.set(unitsInBox(state, this.game.localPlayer, this.dragRect));
     } else {
+      const rules = this.game.world.rules;
       const result = resolveLeftClick(state, this.game.localPlayer, this.selection.ids, press.wx, press.wy, press.shift, {
         ctrl: press.ctrl,
         alt: press.alt,
+        deployable: (id) => {
+          const a = getActor(state, id);
+          return a !== undefined && rules?.unitById[a.defId]?.deploysTo !== undefined;
+        },
       });
       if (result.kind === 'select') this.selection.set(result.ids);
       else if (result.kind === 'order') this.game.issue(result.cmd);

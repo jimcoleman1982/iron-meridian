@@ -179,17 +179,26 @@ export function maxSurvivors(rules: Rules, def: StructureRules): number {
   return clamp(idiv(def.cost * k.survivorRatePercent, 100 * (unitCost > 0 ? unitCost : 100)), 1, k.maxSurvivors);
 }
 
-/** Solid ('X') footprint cells of a structure, from the cells it covers. */
-function solidCells(world: World, def: StructureRules, cells: number[]): number[] {
+/**
+ * Solid ('X') footprint cells of a structure, from the cells it covers. The
+ * footprint's top-left comes from the structure component (card 401); a
+ * structure without one (older tests) uses the top-left of its cells.
+ */
+function solidCells(world: World, def: StructureRules, cells: number[], origin: number | undefined): number[] {
   if (cells.length === 0) return cells;
   const w = world.state.map.w;
   let ox = Number.MAX_SAFE_INTEGER;
   let oy = Number.MAX_SAFE_INTEGER;
-  for (const c of cells) {
-    const x = c % w;
-    const y = (c - x) / w;
-    if (x < ox) ox = x;
-    if (y < oy) oy = y;
+  if (origin !== undefined) {
+    ox = origin % w;
+    oy = (origin - ox) / w;
+  } else {
+    for (const c of cells) {
+      const x = c % w;
+      const y = (c - x) / w;
+      if (x < ox) ox = x;
+      if (y < oy) oy = y;
+    }
   }
   return cells.filter((c) => {
     const x = c % w;
@@ -210,7 +219,7 @@ function structureDeath(world: World, a: Actor, def: StructureRules): number[] {
   const k = rules.constants;
   const rng = state.rng;
   const covered = footprintCells(world, a.id);
-  const solid = solidCells(world, def, covered.length > 0 ? covered : a.pos ? [a.pos.cell] : []);
+  const solid = solidCells(world, def, covered.length > 0 ? covered : a.pos ? [a.pos.cell] : [], a.structure?.origin);
   for (const c of solid) {
     if (state.smudge[c] === SMUDGE.bib) continue;
     state.smudge[c] = rngRange(rng, 0, 1) === 0 ? SMUDGE.crater : SMUDGE.scorch;

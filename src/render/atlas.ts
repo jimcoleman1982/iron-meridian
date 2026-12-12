@@ -215,3 +215,32 @@ export function loadTerrainAtlas(theater: Theater, baseUrl: string): Promise<Spr
   }
   return pending;
 }
+
+// ---------------------------------------------------------------- structures
+
+const structureLoads = new Map<string, Promise<SpriteAtlas | null>>();
+
+/** Sheets the structure art lives on (card 401). */
+export function structureSheet(sheet: SheetDef): boolean {
+  return sheet.id.startsWith('structs');
+}
+
+/**
+ * The structure sprites with house-color copies for the given ramps, loaded
+ * once per base URL and ramp set and shared (card 401). Resolves to null
+ * (and logs a warning) when loading fails, so structures keep their
+ * placeholder blocks.
+ */
+export function loadStructureAtlas(baseUrl: string, ramps: readonly string[]): Promise<SpriteAtlas | null> {
+  const wanted = [...new Set(ramps)].sort();
+  const key = `${baseUrl}|${wanted.join(',')}`;
+  let pending = structureLoads.get(key);
+  if (!pending) {
+    pending = SpriteAtlas.load(baseUrl, { sheets: structureSheet, ramps: wanted }).catch((e: unknown) => {
+      console.warn('Structure art did not load; drawing placeholder blocks.', e);
+      return null;
+    });
+    structureLoads.set(key, pending);
+  }
+  return pending;
+}

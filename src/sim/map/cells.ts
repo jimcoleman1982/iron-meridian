@@ -11,7 +11,7 @@
  * from the next tick on.
  */
 import { LEPTONS_PER_CELL } from '../../core/fixed';
-import { LOCO, LOCO_COUNT, RES, type GameMap } from './types';
+import { LOCO, LOCO_COUNT, RES, type BlockedGrid, type GameMap } from './types';
 import { effectiveLand } from './load';
 import { rebuild } from './zones';
 import type { Rules } from '../rules/load';
@@ -134,6 +134,11 @@ export function initCellLayers(state: WorldState, rules: Rules): void {
   rebuildDerivedLayers(state, rules);
 }
 
+/** The map's zone grid with the world's structure layer, so zones treat structures as blocked (card 401). */
+export function zoneGrid(state: WorldState): BlockedGrid {
+  return { ...state.map, buildingAt: state.buildingAt };
+}
+
 /**
  * Recomputes everything on the map that follows from saved state: the
  * effective land of every cell (base land, resources, walls), the crusher
@@ -147,7 +152,7 @@ export function rebuildDerivedLayers(state: WorldState, rules: Rules): void {
     map.land[c] = landOf(map, state, c);
     map.crushable[c] = crushableAt(state, rules, c);
   }
-  rebuild(map.zones, map);
+  rebuild(map.zones, zoneGrid(state));
 }
 
 function landOf(map: GameMap, state: WorldState, cell: number): number {
@@ -157,7 +162,8 @@ function landOf(map: GameMap, state: WorldState, cell: number): number {
 /**
  * Call after anything that can change how a cell is crossed: a bridge falls
  * or is repaired (map.baseLand), a tree or other object dies (map.objectAt),
- * a wall is built, damaged or destroyed (overlay), ore appears or runs out.
+ * a wall is built, damaged or destroyed (overlay), ore appears or runs out,
+ * a structure is placed or removed (buildingAt, card 401).
  * Recomputes the cell's land and crusher flag now and rebuilds every zone
  * kind once at the end of the tick.
  */
@@ -173,7 +179,7 @@ export function markCellChanged(state: WorldState, rules: Rules, x: number, y: n
 /** End of tick: rebuilds the zones if any cell changed. */
 export function flushMapChanges(state: WorldState): void {
   if (!state.zonesDirty) return;
-  rebuild(state.map.zones, state.map);
+  rebuild(state.map.zones, zoneGrid(state));
   state.zonesDirty = false;
 }
 

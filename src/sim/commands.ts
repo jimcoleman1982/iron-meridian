@@ -5,7 +5,7 @@
  * command itself (ownership, terrain, ...) and silently drops what fails;
  * nothing from input is trusted.
  *
- * Later cards add produce, place, sell and the rest.
+ * Later cards add produce, sell and the rest.
  */
 import type { ActorId, PlayerId } from '../core/ids';
 import type { DamageOverride } from './rules/schema';
@@ -21,7 +21,9 @@ export type Command =
   /**
    * Puts a unit on the map. Scenario setup and tests; the player bar will
    * not offer it. The unit starts on `mission` (default guard, card 303)
-   * with its guard point where it stands.
+   * with its guard point where it stands. With a structure def (card 401)
+   * it sets the structure down finished, its footprint's top-left at
+   * `cell`: the cells must pass canPlace, but no adjacency is asked.
    */
   | { t: 'spawn'; def: string; owner: PlayerId; cell: number; facing?: number; mission?: OrderableMission }
   /** Orders units to drive to one cell (every unit aims at the same cell). */
@@ -45,6 +47,15 @@ export type Command =
    * Ctrl + Alt + click (area guard) and the AI send.
    */
   | { t: 'mission'; ids: ActorId[]; mission: OrderableMission; cell?: number }
+  /**
+   * Places a structure (card 401) with its footprint's top-left at `cell`.
+   * Valid when the player's structure production slot holds a finished
+   * item of that def (card 403) or, until then, when the rules allow debug
+   * commands; and when canPlace passes. The structure starts its build-up.
+   */
+  | { t: 'placeStructure'; def: string; cell: number }
+  /** Deploy (D key, or a click on the selected MCV itself, card 401): the MCV becomes its construction yard. */
+  | { t: 'deploy'; id: ActorId }
   /** Stop (S key, card 303): drop the target and the move, guard where each unit stands. */
   | { t: 'stop'; ids: ActorId[] }
   /** Scatter (X key, card 303): each unit steps into a free neighboring cell. */

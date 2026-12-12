@@ -14,6 +14,7 @@ import { updateDeaths } from './systems/death';
 import { updateMission } from './systems/missions';
 import { moveActor, planPath } from './systems/movement';
 import { updateProjectile } from './systems/projectiles';
+import { updateStructure } from './systems/structures';
 import { updateWeapon } from './systems/weapons';
 import type { SimEvent } from './events';
 import type { World } from './world';
@@ -29,7 +30,8 @@ function teamsPhase(_world: World): void {}
  * served first, up to the per-tick budget, so an order given for this tick
  * usually starts moving this tick. A unit runs its mission (card 303:
  * fear, targets, scans, walking home), then its weapons, then its movement
- * (card 302); a projectile flies. Projectiles fired this tick join the
+ * (card 302); a projectile flies; a structure runs its build-up (card
+ * 401). Projectiles fired this tick join the
  * list behind everyone and first move next tick.
  */
 function objectsPhase(world: World): void {
@@ -41,6 +43,11 @@ function objectsPhase(world: World): void {
     if (a.dead) continue;
     if (a.projectile) {
       updateProjectile(world, a);
+      continue;
+    }
+    if (a.structure) {
+      // Card 401: build-up. Defenses fire with their own card.
+      updateStructure(world, a);
       continue;
     }
     updateMission(world, a);

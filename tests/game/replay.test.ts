@@ -64,17 +64,21 @@ describe('replay player', () => {
 describe('replays recorded from a live game', () => {
   it('a session records its commands and hashes, and the export plays back identically', () => {
     const game = createGame(loadCompiledMap('dev-flat'), rules);
-    const ids = Array.from({ length: 30 }, (_, i) => i + 1);
+    // Card 401: player 0's MCV and 13-unit start force are ids 1 to 14.
+    const ids = Array.from({ length: 14 }, (_, i) => i + 1);
     for (let t = 0; t < 400; t++) {
-      if (t === 5) game.issue({ t: 'moveGroup', ids: ids.slice(0, 10), cell: 14 * W + 24 });
-      if (t === 120) game.issue({ t: 'moveGroup', ids: ids.slice(10), cell: 8 * W + 12 });
+      if (t === 5) game.issue({ t: 'moveGroup', ids: ids.slice(1, 8), cell: 14 * W + 24 });
+      if (t === 120) game.issue({ t: 'moveGroup', ids: ids.slice(8), cell: 8 * W + 12 });
+      if (t === 130) game.issue({ t: 'deploy', id: 1 });
       if (t === 121) game.issue({ t: 'move', ids: [3], cell: 2 * W + 2 });
       game.step();
     }
     const replay = JSON.parse(JSON.stringify(game.exportReplay('test'))) as Replay;
     expect(replay).toMatchObject({ description: 'test', map: 'dev-flat', ticks: 400, hashEvery: 30, rulesHash: rules.hash });
-    // The 30-unit test force, player 1's 12-unit enemy force (card 302) and its 9-unit outpost (card 303).
-    expect(replay.commands.filter((c) => c.cmd.t === 'spawn')).toHaveLength(51);
+    // Player 0's MCV and 13-unit start force (card 401), player 1's 12-unit enemy force (card 302), its 9-unit
+    // outpost (card 303) and the outpost's power plant and pillbox (card 401).
+    expect(replay.commands.filter((c) => c.cmd.t === 'spawn')).toHaveLength(37);
+    expect(game.world.state.actors.filter((a) => a.structure).map((a) => a.defId)).toEqual(['power_plant', 'pillbox', 'construction_yard']);
     expect(replay.hashes).toHaveLength(13);
     expect(replayFileName(replay)).toBe('iron-meridian-replay-dev-flat-t400.json');
     const result = playReplay(replay);

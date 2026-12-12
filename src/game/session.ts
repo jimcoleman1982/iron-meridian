@@ -15,7 +15,9 @@ import { zoneOf } from '../sim/map/zones';
 import { spreadDestinations } from '../sim/path/groupDest';
 import { loadMap } from '../sim/map/load';
 import type { GameMap } from '../sim/map/types';
-import { defaultRules, type Rules } from '../sim/rules/load';
+import { BUNDLED_CONTENT, defaultRules, loadRules, type Rules } from '../sim/rules/load';
+import type { RawContent } from '../sim/rules/schema';
+import { placementCells } from '../sim/systems/structures';
 import { stepWorld } from '../sim/tick';
 import type { World } from '../sim/world';
 import { resolveMapUrl } from './assetUrls';
@@ -117,8 +119,9 @@ export class Game {
 }
 
 /**
- * The card 203 test force for player 0, in spawn (and so id) order: 10
- * medium tanks, 10 light tanks, 10 riflemen. Player 1 gets nothing yet.
+ * The card 203 test force, in spawn (and so id) order: 10 medium tanks, 10
+ * light tanks, 10 riflemen. The golden group move replay and the movement
+ * tests use it; the session gives player 0 START_FORCE instead (card 401).
  */
 export const TEST_FORCE: readonly { def: string; count: number }[] = [
   { def: 'medium_tank', count: 10 },
@@ -138,6 +141,29 @@ export const ENEMY_FORCE: readonly { def: string; count: number }[] = [
 ];
 
 /**
+ * Card 401: player 0 starts with an MCV on its start cell, ready to deploy,
+ * and this smaller test force a few cells south of it, clear of the yard.
+ */
+export const START_UNIT = 'mcv';
+export const START_FORCE: readonly { def: string; count: number }[] = [
+  { def: 'medium_tank', count: 4 },
+  { def: 'light_tank', count: 4 },
+  { def: 'rifle_infantry', count: 5 },
+];
+/** Where the start force gathers, from the start cell: 6 cells south. */
+const START_FORCE_OFFSET = { x: 0, y: 6 };
+
+/**
+ * Card 401: structures set down finished at player 1's forward post (top
+ * left cell, as an offset from the post's center) so there are buildings to
+ * shoot at: a power plant north of the post and a pillbox by the ford.
+ */
+export const OUTPOST_STRUCTURES: readonly { def: string; dx: number; dy: number }[] = [
+  { def: 'power_plant', dx: -1, dy: -2 },
+  { def: 'pillbox', dx: -1, dy: 3 },
+];
+
+/**
  * Card 303: a forward post for player 1 just across the river from player
  * 0, guarding the ford, so crossing there (or attacking it) starts a real
  * fight: 2 heavy tanks, 4 grenadiers, 3 riflemen on Guard.
@@ -154,9 +180,17 @@ const OUTPOST_OFFSET = { x: 13, y: -7 };
 /**
  * Spawn commands for a force arranged around a cell: each unit gets its
  * cell from the same spread a group move uses (a whole cell per vehicle,
- * five riflemen per cell), so the force starts packed and tidy.
+ * five riflemen per cell), so the force starts packed and tidy. Cells in
+ * `keepClear` (a structure's footprint, card 401) get nobody.
  */
-export function forceSpawnCommands(world: World, owner: PlayerId, center: number, force = TEST_FORCE, facing = FACING_EAST): Command[] {
+export function forceSpawnCommands(
+  world: World,
+  owner: PlayerId,
+  center: number,
+  force = TEST_FORCE,
+  facing = FACING_EAST,
+  keepClear: ReadonlySet<number> = new Set(),
+): Command[] {
   const rules = world.rules;
   const map = world.state.map;
   const list: { def: string; infantry: boolean; kind: number }[] = [];
@@ -171,7 +205,7 @@ export function forceSpawnCommands(world: World, owner: PlayerId, center: number
     goal: center,
     radius: rules.constants.retargetRadiusCells,
     units: list.map((u) => ({ infantry: u.infantry, kind: u.kind, zone: zoneOf(map.zones, u.kind, center) })),
-    room: () => ({ vehicle: true, infantry: INFANTRY_SPOTS }),
+    room: (cell) => (keepClear.has(cell) ? { vehicle: false, infantry: 0 } : { vehicle: true, infantry: INFANTRY_SPOTS }),
   });
   const out: Command[] = [];
   list.forEach((u, i) => {
@@ -181,29 +215,66 @@ export function forceSpawnCommands(world: World, owner: PlayerId, center: number
   return out;
 }
 
+/** The cell at an offset from another, or -1 off the map. */
+function offsetCell(map: GameMap, cell: number, dx: number, dy: number): number {
+  const x = (cell % map.w) + dx;
+  const y = Math.floor(cell / map.w) + dy;
+  return x >= 0 && y >= 0 && x < map.w && y < map.h ? y * map.w + x : -1;
+}
+
 /**
  * A game on a map with one player per start (factions alternate west and
- * east). Card 203 setup: player 0 gets the test force around its start.
- * Card 302: player 1 gets the enemy force around the second start. Card
- * 303: player 1 also gets a forward post across the river from player 0.
+ * east). Card 401 setup: player 0 gets an MCV on its start and a small
+ * test force south of it, kept off the yard's footprint. Card 302: player 1
+ * gets the enemy force around the second start. Card 303: player 1 also
+ * gets a forward post across the river from player 0, which card 401 gives
+ * a power plant and a pillbox.
  */
 export function createGame(map: GameMap, rules: Rules = defaultRules(), seed = DEFAULT_SEED): Game {
   const world = newSkirmishWorld(map, rules, seed);
   const game = new Game(world, 0, new ReplayRecorder(map.id, seed, rules.hash));
   const start = map.starts[0];
-  if (start) for (const cmd of forceSpawnCommands(world, 0, start.cell)) game.enqueue({ tick: 0, player: 0, cmd });
+  if (start) {
+    game.enqueue({ tick: 0, player: 0, cmd: { t: 'spawn', def: START_UNIT, owner: 0, cell: start.cell } });
+    const yard = rules.structureById[rules.unitById[START_UNIT]?.deploysTo ?? ''];
+    const keep = new Set<number>(yard ? placementCells(world.state, yard, offsetCell(map, start.cell, -1, -1)) : []);
+    keep.add(start.cell);
+    const at = offsetCell(map, start.cell, START_FORCE_OFFSET.x, START_FORCE_OFFSET.y);
+    if (at >= 0) for (const cmd of forceSpawnCommands(world, 0, at, START_FORCE, FACING_EAST, keep)) game.enqueue({ tick: 0, player: 0, cmd });
+  }
   const enemy = map.starts[1];
   if (enemy && world.state.players[1]) {
     for (const cmd of forceSpawnCommands(world, 1, enemy.cell, ENEMY_FORCE, FACING_WEST)) game.enqueue({ tick: 0, player: 1, cmd });
-    if (start) {
-      const x = (start.cell % map.w) + OUTPOST_OFFSET.x;
-      const y = Math.floor(start.cell / map.w) + OUTPOST_OFFSET.y;
-      if (x >= 0 && y >= 0 && x < map.w && y < map.h) {
-        for (const cmd of forceSpawnCommands(world, 1, y * map.w + x, ENEMY_OUTPOST, FACING_WEST)) game.enqueue({ tick: 0, player: 1, cmd });
+    const post = start ? offsetCell(map, start.cell, OUTPOST_OFFSET.x, OUTPOST_OFFSET.y) : -1;
+    if (post >= 0) {
+      const keep = new Set<number>();
+      for (const s of OUTPOST_STRUCTURES) {
+        const def = rules.structureById[s.def];
+        const origin = offsetCell(map, post, s.dx, s.dy);
+        if (!def || origin < 0) continue;
+        game.enqueue({ tick: 0, player: 1, cmd: { t: 'spawn', def: s.def, owner: 1, cell: origin } });
+        for (const c of placementCells(world.state, def, origin)) keep.add(c);
       }
+      for (const cmd of forceSpawnCommands(world, 1, post, ENEMY_OUTPOST, FACING_WEST, keep)) game.enqueue({ tick: 0, player: 1, cmd });
     }
   }
   return game;
+}
+
+let devRules: Rules | null = null;
+
+/**
+ * The rules the browser session plays with: the bundled content with
+ * `debugCommands` on, so the B key can place a power plant for free until
+ * production (card 403) fills the structure slot. Its content hash differs
+ * from the shipped rules, as for every debug build.
+ */
+export function devSessionRules(): Rules {
+  if (devRules) return devRules;
+  const raw = JSON.parse(JSON.stringify(BUNDLED_CONTENT)) as RawContent & { rules: { flags: { debugCommands: { value: boolean } } } };
+  raw.rules.flags.debugCommands.value = true;
+  devRules = loadRules(raw);
+  return devRules;
 }
 
 export interface Session {
@@ -216,7 +287,7 @@ export async function loadSession(url: string): Promise<Session> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`could not fetch map ${url} (HTTP ${res.status})`);
   const json: unknown = await res.json();
-  const rules = defaultRules();
+  const rules = devSessionRules();
   const map = loadMap(json, rules.terrain);
   return { url, map, game: createGame(map, rules) };
 }

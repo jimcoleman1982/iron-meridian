@@ -243,6 +243,16 @@ export interface ZoneGrid {
   crushable?: Uint8Array;
 }
 
+/**
+ * A zone grid plus the structure layer (card 401): the zones of a live world
+ * treat a cell held by a structure as blocked. The map itself never carries
+ * the layer; src/sim/map/cells.ts pairs it with the world's `buildingAt`.
+ */
+export interface BlockedGrid extends ZoneGrid {
+  /** Structure id per cell, 0 when free (WorldState.buildingAt). */
+  buildingAt?: ArrayLike<number>;
+}
+
 /** Connectivity zones per zone kind. Zone 0 means impassable; ids start at 1. */
 export interface ZoneSet {
   w: number;

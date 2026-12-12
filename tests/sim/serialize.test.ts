@@ -178,6 +178,7 @@ describe('hash coverage', () => {
   function bump(obj: Record<string, unknown>, key: string): void {
     const v = obj[key];
     if (typeof v === 'number') obj[key] = v + 1;
+    else if (typeof v === 'string') obj[key] = `${v}x`;
     else if (typeof v === 'boolean') obj[key] = !v;
     else if (Array.isArray(v)) v.push(7);
     else if (ArrayBuffer.isView(v)) (v as unknown as Int32Array)[1] = ((v as unknown as Int32Array)[1]! + 1) & 0x7f;
@@ -248,7 +249,7 @@ describe('hash coverage', () => {
     }
   }
 
-  it('every hashed actor and component field, on a moving tank and rifleman and in a fight', () => {
+  it('every hashed actor and component field, on a moving tank and rifleman, in a fight and on a structure', () => {
     const s0 = fresh();
     const tank = s0.actors.findIndex((a) => a.pos?.spot === undefined && (a.mobile?.path.length ?? 0) > 0);
     const rifle = s0.actors.findIndex((a) => a.pos?.spot !== undefined && (a.mobile?.path.length ?? 0) > 0);
@@ -273,6 +274,15 @@ describe('hash coverage', () => {
     expect(dead).toBeGreaterThanOrEqual(0);
     const dyingText = JSON.stringify(serialize(dying.state, rules));
     coverActors(() => deserialize(JSON.parse(dyingText), rules), [dead], covered, wanted);
+    // Card 401: a structure set down by scenario setup.
+    const base401 = replayWorld(golden.map, golden.seed);
+    const w = base401.state.map.w;
+    base401.enqueue({ tick: 0, player: 0, cmd: { t: 'spawn', def: 'power_plant', owner: 0, cell: 13 * w + 18 } });
+    stepWorld(base401);
+    const plant = base401.state.actors.findIndex((a) => a.structure !== undefined);
+    expect(plant).toBeGreaterThanOrEqual(0);
+    const plantText = JSON.stringify(serialize(base401.state, rules));
+    coverActors(() => deserialize(JSON.parse(plantText), rules), [plant], covered, wanted);
     expect([...covered].sort()).toEqual([...wanted].sort());
   });
 });

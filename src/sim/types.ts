@@ -181,6 +181,24 @@ export interface Dying {
   crew: number[];
 }
 
+/**
+ * A structure on the map (card 401, research/03 section 2). The footprint
+ * comes from the def; the structure keeps only its top-left cell. Its
+ * solid (X) cells hold its id in `WorldState.buildingAt`; its bib row (when
+ * the def has one) is marked SMUDGE.bib in the smudge layer and stays
+ * passable. `state` is a STRUCTURE_STATE code (src/sim/systems/structures.ts):
+ * building (the build-up animation, `progress` counting ticks), idle, or
+ * selling (card 405, `progress` counting ticks).
+ */
+export interface StructureState {
+  /** Footprint origin: the top-left cell of the def's footprint (bib row not included). */
+  origin: number;
+  /** STRUCTURE_STATE code. */
+  state: number;
+  /** Ticks into the build-up or sell animation; 0 while idle. */
+  progress: number;
+}
+
 /** A queued path search (src/sim/path/pathQueue.ts). */
 export interface PathRequest {
   id: ActorId;
@@ -190,9 +208,13 @@ export interface PathRequest {
 /** One thing in the world. Optional components mark what it can do. */
 export interface Actor {
   id: ActorId;
-  /** Key into Rules (units for now; structures from card 401). */
+  /** Key into Rules: a unit, a structure (card 401) or a projectile def id. */
   defId: string;
-  /** Index of the def in its Rules list, mixed into the world hash. */
+  /**
+   * Index of the def in its own Rules list (units, structures or
+   * projectiles). Not unique across lists, so the world hash mixes in
+   * `defId` instead (card 401).
+   */
   typeIndex: number;
   owner: PlayerId;
   pos?: Position;
@@ -219,6 +241,8 @@ export interface Actor {
   dead?: true;
   /** The death in progress (card 304); present exactly when a non-projectile is dead. */
   dying?: Dying;
+  /** Present only on structures (card 401). */
+  structure?: StructureState;
 }
 
 export interface PlayerState {
@@ -260,7 +284,10 @@ export interface WorldState {
    * holds or has claimed the cell, 0 (NO_ACTOR) when free.
    */
   vehicleAt: Int32Array;
-  /** Building covering each cell (its footprint), 0 when none. Filled from card 401. */
+  /**
+   * Structure holding each cell, 0 when none (card 401): only a structure's
+   * solid footprint cells; art-only cells and its bib row stay 0.
+   */
   buildingAt: Int32Array;
   /**
    * Infantry per sub-cell spot: `infantrySpots[cell * 5 + spot]` holds an

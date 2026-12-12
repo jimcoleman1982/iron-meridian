@@ -320,8 +320,12 @@ export function damageWall(
   return true;
 }
 
-/** Clears every occupancy entry a dead actor holds or has claimed. */
-function releaseOccupancy(world: World, a: Actor): void {
+/**
+ * Clears every occupancy entry an actor holds or has claimed: a dead one at
+ * removal, or an MCV that deploys (card 401). A structure's cells are marked
+ * changed so the zones open them again at the end of the tick.
+ */
+export function releaseOccupancy(world: World, a: Actor): void {
   const state = world.state;
   const id = a.id;
   const p = a.pos;
@@ -341,7 +345,13 @@ function releaseOccupancy(world: World, a: Actor): void {
   if (!world.rules.unitById[a.defId]) {
     // A structure (card 401) covers its footprint in buildingAt.
     const b = state.buildingAt;
-    for (let c = 0; c < b.length; c++) if (b[c] === id) b[c] = NO_ACTOR;
+    const w = state.map.w;
+    for (let c = 0; c < b.length; c++) {
+      if (b[c] !== id) continue;
+      b[c] = NO_ACTOR;
+      const x = c % w;
+      markCellChanged(state, world.rules, x, (c - x) / w);
+    }
   }
 }
 

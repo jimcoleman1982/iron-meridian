@@ -16,6 +16,16 @@
  * moment it dies, as the original leaves no husk, and effectsLayer.ts
  * draws its death in its place. Health bars are in selectionLayer.ts.
  *
+ * Card 401: structures, under the units, from the structure sheets of the
+ * sprite atlas (`useStructureArt`), by faction (`<faction>.<id>.body`, then
+ * `shared`, then any faction the def lists) in the owner's house colors,
+ * with the shadow frame under the body. The anim follows the build state
+ * and HP (`structureAnim`): build while it builds up, sell while it sells,
+ * otherwise idle or active, damaged at or below the yellow health
+ * threshold. A structure is drawn at its footprint's top-left (the
+ * sprite's pivot). Until the art loads, or for a def with no sprite, its
+ * solid cells are drawn as owner-colored blocks.
+ *
  * Smooth motion: before each sim tick the layer records every actor's
  * position, and each display frame draws at prev + (current - prev) x alpha,
  * where alpha comes from the fixed-step loop. The sim is never touched; this
@@ -26,7 +36,12 @@ import { CELL_PX, LEPTONS_PER_CELL, facingTo32 } from '../core/fixed';
 import type { ActorId } from '../core/ids';
 import type { SimEventOf } from '../sim/events';
 import type { Rules } from '../sim/rules/load';
-import type { Actor, WorldState } from '../sim/types';
+import { BUILDUP_FRAMES, buildupTicks, footprintOf, STRUCTURE_STATE } from '../sim/systems/structures';
+import type { Actor, StructureState, WorldState } from '../sim/types';
+import type { SpriteAtlas } from './atlas';
+import type { SpriteDef } from './atlasData';
+import { FACTION_RAMPS } from './houseColors';
+import { SHADOW_ALPHA } from './shadowLayer';
 
 export const ARROW_FRAMES = 32;
 export const ARROW_SIZE = CELL_PX;
@@ -147,8 +162,66 @@ export interface ActorLayerStats {
 /** Infantry draw the placeholder arrow at half size so five fit a cell on their spots. */
 const INFANTRY_SCALE = 0.5;
 
-/** What the actor layer reads from the rules: turret geometry. */
-export type ActorLayerRules = Pick<Rules, 'barrels' | 'projectileById'>;
+/** What the actor layer reads from the rules: turret geometry, and structure defs and timings (card 401). */
+export type ActorLayerRules = Pick<Rules, 'barrels' | 'projectileById'> & Partial<Pick<Rules, 'structureById' | 'constants'>>;
+
+/** A structure's anim and step: step -1 means "by the clock" (a looping anim at its own rate). */
+export interface StructureLook {
+  readonly anim: 'build' | 'sell' | 'idle' | 'active' | 'idleDamaged' | 'activeDamaged';
+  readonly step: number;
+}
+
+/**
+ * The anim a structure plays (card 401): build while it builds up and sell
+ * while it sells, stepped through the 14 frames by progress; otherwise idle
+ * or, for a structure that is working (`active`), active, each with its
+ * damaged variant at or below `yellowPercent` of max HP.
+ */
+export function structureAnim(s: StructureState, hp: number, max: number, active: boolean, ticks: number, yellowPercent = 50): StructureLook {
+  if (s.state === STRUCTURE_STATE.building || s.state === STRUCTURE_STATE.selling) {
+    const n = ticks > 0 ? Math.floor((s.progress * BUILDUP_FRAMES) / ticks) : BUILDUP_FRAMES - 1;
+    return { anim: s.state === STRUCTURE_STATE.building ? 'build' : 'sell', step: Math.max(0, Math.min(BUILDUP_FRAMES - 1, n)) };
+  }
+  const damaged = max > 0 && hp * 100 <= max * yellowPercent;
+  if (active) return { anim: damaged ? 'activeDamaged' : 'active', step: -1 };
+  return { anim: damaged ? 'idleDamaged' : 'idle', step: -1 };
+}
+
+/**
+ * Whether an idle structure runs its active anim. For now a power producer
+ * (its generator turns); card 403 adds factories while they produce and
+ * card 402 stops powered buildings on low power.
+ */
+export function structureActive(def: { readonly power: number } | undefined): boolean {
+  return (def?.power ?? 0) > 0;
+}
+
+/** Sprite ids to try for a structure, in order: the owner's faction, shared, then each faction of the def. */
+export function structureSpriteIds(defId: string, faction: string, defFactions: readonly string[] = []): string[] {
+  const out = [`${faction}.${defId}.body`, `shared.${defId}.body`];
+  for (const f of defFactions) if (!out.includes(`${f}.${defId}.body`)) out.push(`${f}.${defId}.body`);
+  return out;
+}
+
+/** The anim to use from a sprite: the wanted one, else its undamaged form, else idle. */
+function pickAnim(sprite: SpriteDef, anim: string): string {
+  if (sprite.anims[anim]) return anim;
+  const plain = anim.startsWith('active') ? anim.replace('active', 'idle') : anim;
+  if (sprite.anims[plain]) return plain;
+  return 'idle';
+}
+
+/** Frames per second of an anim (following refs), 0 when unknown. */
+function animFps(sprite: SpriteDef, anim: string): number {
+  let def = sprite.anims[anim];
+  for (let hops = 0; def && 'ref' in def && hops < 4; hops++) def = sprite.anims[def.ref];
+  return def && 'fps' in def ? def.fps : 0;
+}
+
+interface StructureSprites {
+  body: Sprite;
+  shadow: Sprite;
+}
 
 /** Barrel length in pixels for a turreted unit with no barrel data. */
 const DEFAULT_BARREL_PX = 8;
@@ -201,6 +274,12 @@ export function flashFrame(ageMs: number): number {
 
 export class ActorLayer {
   readonly container = new Container();
+  /** Card 401: structures under the units, sorted by footprint row. */
+  private readonly buildings = new Container();
+  /** Placeholder blocks for structures with no art yet. */
+  private readonly blocks = new Graphics();
+  private readonly structureSprites = new Map<ActorId, StructureSprites>();
+  private structureArt: SpriteAtlas | null = null;
   private readonly units = new Container();
   /** Turrets, projectiles and muzzle flashes, redrawn every frame. */
   private readonly fx = new Graphics();
@@ -216,7 +295,80 @@ export class ActorLayer {
     private readonly rules: ActorLayerRules | null = null,
     private readonly now: () => number = () => performance.now(),
   ) {
-    this.container.addChild(this.units, this.fx);
+    this.buildings.sortableChildren = true;
+    this.container.addChild(this.blocks, this.buildings, this.units, this.fx);
+  }
+
+  /** Hands over the loaded structure art (card 401); until then structures draw as blocks. */
+  useStructureArt(atlas: SpriteAtlas | null): void {
+    this.structureArt = atlas;
+  }
+
+  /** The owner's house color ramp, from the faction's default (two players of one faction share it for now). */
+  private rampOf(owner: number): string | undefined {
+    const faction = this.state.players[owner]?.faction;
+    return faction ? FACTION_RAMPS[faction] : undefined;
+  }
+
+  /** Draws one structure; returns false when it has no art (drawn as blocks instead). */
+  private drawStructure(a: Actor): boolean {
+    const s = a.structure!;
+    const w = this.state.map.w;
+    const ox = (s.origin % w) * CELL_PX;
+    const oy = Math.floor(s.origin / w) * CELL_PX;
+    const def = this.rules?.structureById?.[a.defId];
+    const ticks = this.rules?.constants ? buildupTicks({ constants: this.rules.constants }) : 18;
+    const look = structureAnim(s, a.health?.hp ?? 1, a.health?.max ?? 1, structureActive(def), ticks, this.rules?.constants?.conditionYellowPercent ?? 50);
+    const art = this.structureArt;
+    const faction = this.state.players[a.owner]?.faction ?? '';
+    const id = art ? structureSpriteIds(a.defId, faction, def?.factions).find((sid) => art.has(sid)) : undefined;
+    const sprite = id ? art!.sprite(id) : undefined;
+    if (!art || !id || !sprite) {
+      this.drawBlocks(a, ox, oy, look);
+      return false;
+    }
+    const anim = pickAnim(sprite, look.anim);
+    const fps = animFps(sprite, anim);
+    const step = look.step >= 0 ? look.step : fps > 0 ? Math.floor((this.now() * fps) / 1000) : 0;
+    const ramp = this.rampOf(a.owner);
+    const frame = art.getFrame(id, anim, 0, step, ramp);
+    if (!frame) {
+      this.drawBlocks(a, ox, oy, look);
+      return false;
+    }
+    let sp = this.structureSprites.get(a.id);
+    if (!sp) {
+      sp = { body: new Sprite(), shadow: new Sprite() };
+      sp.shadow.alpha = SHADOW_ALPHA;
+      this.buildings.addChild(sp.shadow, sp.body);
+      this.structureSprites.set(a.id, sp);
+    }
+    // Shadows sort under every body; bodies sort by their footprint row so lower ones overlap upper ones.
+    sp.shadow.zIndex = -1;
+    sp.body.zIndex = Math.floor(s.origin / w);
+    sp.body.texture = frame.texture;
+    sp.body.position.set(ox + frame.dx, oy + frame.dy);
+    sp.body.visible = true;
+    const shadowId = sprite.shadow ?? `${id}.shadow`;
+    const shadow = art.has(shadowId) ? art.getFrame(shadowId, pickAnim(art.sprite(shadowId)!, anim), 0, step) : null;
+    sp.shadow.visible = shadow !== null;
+    if (shadow) {
+      sp.shadow.texture = shadow.texture;
+      sp.shadow.position.set(ox + shadow.dx, oy + shadow.dy);
+    }
+    return true;
+  }
+
+  /** Placeholder: the solid cells as owner-colored blocks, rising with the build-up. */
+  private drawBlocks(a: Actor, ox: number, oy: number, look: StructureLook): void {
+    const def = this.rules?.structureById?.[a.defId];
+    const color = OWNER_COLORS[a.owner] ?? OWNER_COLORS[OWNER_COLORS.length - 1]!;
+    const alpha = look.step >= 0 ? 0.3 + (0.7 * look.step) / (BUILDUP_FRAMES - 1) : 1;
+    const cells = def ? footprintOf(def).filter((f) => f.kind === 'solid') : [{ dx: 0, dy: 0 }];
+    for (const f of cells) {
+      this.blocks.rect(ox + f.dx * CELL_PX, oy + f.dy * CELL_PX, CELL_PX, CELL_PX).fill({ color: OUTLINE, alpha });
+      this.blocks.rect(ox + f.dx * CELL_PX + 1, oy + f.dy * CELL_PX + 1, CELL_PX - 2, CELL_PX - 2).fill({ color, alpha });
+    }
   }
 
   /** Starts a muzzle flash for a `fired` event (the muzzle point is in leptons). */
@@ -302,6 +454,8 @@ export class ActorLayer {
     const live = new Set<ActorId>();
     let drawn = 0;
     this.fx.clear();
+    this.blocks.clear();
+    const liveStructures = new Set<ActorId>();
     const inView = (x: number, y: number): boolean =>
       x > viewX - margin && y > viewY - margin && x < viewX + viewW + margin && y < viewY + viewH + margin;
     for (const a of this.state.actors) {
@@ -313,6 +467,24 @@ export class ActorLayer {
       }
       // Card 304: no husks; the effects layer draws the death.
       if (a.dead) continue;
+      if (a.structure) {
+        // Card 401: structures never move; cull by their footprint box.
+        const w = this.state.map.w;
+        const x = (a.structure.origin % w) * CELL_PX;
+        const y = Math.floor(a.structure.origin / w) * CELL_PX;
+        if (x > viewX + viewW + margin || y > viewY + viewH + margin || x < viewX - 4 * CELL_PX || y < viewY - 5 * CELL_PX) {
+          const sp = this.structureSprites.get(a.id);
+          if (sp) {
+            sp.body.visible = false;
+            sp.shadow.visible = false;
+            liveStructures.add(a.id);
+          }
+          continue;
+        }
+        drawn++;
+        if (this.drawStructure(a)) liveStructures.add(a.id);
+        continue;
+      }
       live.add(a.id);
       let sprite = this.sprites.get(a.id);
       if (!sprite) {
@@ -336,6 +508,12 @@ export class ActorLayer {
       if (live.has(id)) continue;
       sprite.destroy();
       this.sprites.delete(id);
+    }
+    for (const [id, sp] of this.structureSprites) {
+      if (liveStructures.has(id)) continue;
+      sp.body.destroy();
+      sp.shadow.destroy();
+      this.structureSprites.delete(id);
     }
     this.drawn = drawn;
   }

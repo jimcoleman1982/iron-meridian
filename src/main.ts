@@ -3,11 +3,16 @@ import { replayFileName } from './game/replay';
 import { IndexedDbSaveStore, quickLoad, quickSave, type CameraState } from './game/saveLoad';
 import { loadSession, mapUrlFromQuery } from './game/session';
 import { MouseOrders } from './input/mouse';
+import { Placement } from './input/placement';
 import { ControlGroups, dropRemovedUnits, GroupKeys, movers, Selection } from './input/selection';
 import type { ActorLayer } from './render/actorLayer';
 import { GameRenderer } from './render/renderer';
 import { TACTICAL_HEIGHT, TACTICAL_WIDTH } from './render/view';
 import type { WorldState } from './sim/types';
+import { getActor } from './sim/world';
+
+/** Card 401 debug key: B starts placing this structure in the dev session (free while rules allow debug commands). */
+const DEBUG_PLACE_DEF = 'power_plant';
 
 /** How long a one-line notice (saved, loaded, exported) stays up. */
 const NOTICE_MS = 2000;
@@ -36,13 +41,15 @@ async function boot(): Promise<void> {
     const game = session.game;
     const selection = new Selection();
     const groups = new ControlGroups();
-    const mouse = new MouseOrders(renderer.canvas, renderer, game, selection);
+    const placement = new Placement();
+    const mouse = new MouseOrders(renderer.canvas, renderer, game, selection, placement);
     let actors: ActorLayer;
     // New layers for a world: a fresh actor layer also means fresh interpolation state.
     const attach = (state: WorldState): void => {
-      const layers = renderer.attachWorld(state, selection, groups, game.world.rules);
+      const layers = renderer.attachWorld(state, selection, groups, game.world.rules, game.localPlayer);
       actors = layers.actors;
       layers.marks.drag = mouse;
+      layers.ghost.source = placement;
     };
     attach(game.world.state);
     // Muzzle flashes come from the sim's fired events (card 302).
@@ -82,6 +89,14 @@ async function boot(): Promise<void> {
       clearTimeout(noticeTimer);
       noticeTimer = window.setTimeout(() => renderer.setStatus(''), NOTICE_MS);
     };
+    // Card 401: the advisor line for a refused placement or deploy, as a notice until the advisor (card 503).
+    mouse.onPlacementRefused = () => notice('Cannot deploy here.');
+    game.bus.on('deployRefused', (e) => {
+      if (e.owner === game.localPlayer) notice('Cannot deploy here.');
+    });
+    game.bus.on('placementRefused', (e) => {
+      if (e.player === game.localPlayer) notice('Cannot deploy here.');
+    });
     const camera = (): CameraState => renderer.screenToWorld(0, 0) ?? { x: 0, y: 0 };
     const store = new IndexedDbSaveStore();
     let busy = false;
@@ -130,8 +145,19 @@ async function boot(): Promise<void> {
         else exportReplay();
         return;
       }
+      const plain = !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey;
       if (keys.handle(e)) e.preventDefault();
-      else if ((e.code === 'KeyS' || e.code === 'KeyX') && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      else if (e.code === 'KeyD' && plain) {
+        // Card 401: D deploys every selected unit that can (the MCV).
+        const state = game.world.state;
+        for (const id of selection.ids) {
+          const a = getActor(state, id);
+          if (a && !a.dead && a.owner === game.localPlayer && game.world.rules.unitById[a.defId]?.deploysTo) game.issue({ t: 'deploy', id });
+        }
+      } else if (e.code === 'KeyB' && plain) {
+        // Card 401 debug key: place a power plant (the sidebar starts placement from card 406).
+        placement.start(DEBUG_PLACE_DEF);
+      } else if ((e.code === 'KeyS' || e.code === 'KeyX') && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
         // Card 303: S stops the selected units, X scatters them.
         selection.prune(game.world.state);
         const ids = movers(game.world.state, game.localPlayer, selection.ids);

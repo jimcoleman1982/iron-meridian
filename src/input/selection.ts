@@ -15,8 +15,10 @@
  *   bare ground included; Alt + left click forces a move there even over a
  *   unit; Ctrl + Alt + left click sets Area Guard around the cell (card 303).
  *   Cmd counts as Ctrl, since a Mac turns Ctrl + click into a right click,
- * - right click never orders; for now it only clears the selection (the
- *   full cancel chain is card 502).
+ * - right click never orders; it leaves structure placement first (card
+ *   401), else clears the selection (the full cancel chain is card 502),
+ * - left click on the one selected unit when it can deploy (the MCV)
+ *   deploys it (card 401); so does the D key.
  *
  * Keys (card 303): S stops the selected units, X scatters them.
  *
@@ -111,6 +113,21 @@ export function unitAt(state: WorldState, player: PlayerId, wx: number, wy: numb
 }
 
 /**
+ * True when a world pixel is over an actor: inside its click box, or for a
+ * structure (card 401) over one of its solid cells.
+ */
+function under(state: WorldState, a: Actor, wx: number, wy: number): boolean {
+  if (a.structure) {
+    const cx = Math.floor(wx / CELL_PX);
+    const cy = Math.floor(wy / CELL_PX);
+    const map = state.map;
+    return cx >= 0 && cy >= 0 && cx < map.w && cy < map.h && state.buildingAt[cy * map.w + cx] === a.id;
+  }
+  const b = hitBox(a);
+  return b !== null && wx >= b.x0 && wx < b.x1 && wy >= b.y0 && wy < b.y1;
+}
+
+/**
  * The topmost other player's unit or structure under a world pixel, or
  * undefined (card 302: a simple hover test until the cursor resolver, card
  * 502). Projectiles never count.
@@ -119,8 +136,7 @@ export function enemyAt(state: WorldState, player: PlayerId, wx: number, wy: num
   let found: ActorId | undefined;
   for (const a of state.actors) {
     if (a.owner === player || !a.health || a.projectile || a.dead) continue;
-    const b = hitBox(a);
-    if (b && wx >= b.x0 && wx < b.x1 && wy >= b.y0 && wy < b.y1) found = a.id;
+    if (under(state, a, wx, wy)) found = a.id;
   }
   return found;
 }
@@ -133,8 +149,7 @@ export function actorAt(state: WorldState, wx: number, wy: number): ActorId | un
   let found: ActorId | undefined;
   for (const a of state.actors) {
     if (!a.health || a.projectile || a.dead) continue;
-    const b = hitBox(a);
-    if (b && wx >= b.x0 && wx < b.x1 && wy >= b.y0 && wy < b.y1) found = a.id;
+    if (under(state, a, wx, wy)) found = a.id;
   }
   return found;
 }
@@ -192,6 +207,8 @@ export type ClickResult = { kind: 'select'; ids: ActorId[] } | { kind: 'order'; 
 export interface ClickMods {
   ctrl?: boolean;
   alt?: boolean;
+  /** True for a unit that deploys when clicked while it is the only one selected (the MCV, card 401). */
+  deployable?: (id: ActorId) => boolean;
 }
 
 /** Ctrl, Alt and Ctrl + Alt clicks: force fire, force move, area guard. Null for a plain click. */
@@ -236,6 +253,8 @@ export function resolveLeftClick(
   }
   const unit = unitAt(state, player, wx, wy);
   if (unit !== undefined) {
+    // Card 401: a click on the selected MCV itself deploys it.
+    if (!shift && selected.length === 1 && selected[0] === unit && mods.deployable?.(unit)) return { kind: 'order', cmd: { t: 'deploy', id: unit } };
     if (!shift) return { kind: 'select', ids: [unit] };
     return { kind: 'select', ids: selected.includes(unit) ? selected.filter((id) => id !== unit) : [...selected, unit] };
   }

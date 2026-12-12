@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createGame } from '../../src/game/session';
+import { newSkirmishWorld } from '../../src/game/replay';
+import { forceSpawnCommands } from '../../src/game/session';
 import { INFANTRY_SPOTS, SPOT_OFFSET_X, SPOT_OFFSET_Y } from '../../src/sim/map/cells';
 import { loadMap } from '../../src/sim/map/load';
 import { LOCO, type GameMap } from '../../src/sim/map/types';
@@ -272,13 +273,11 @@ describe('infantry sub-cell spots', () => {
 describe('30 units across the dev map', () => {
   it('cross the river and come back without ever sharing a cell or spot, and end spread out', () => {
     const map = loadMap(JSON.parse(readFileSync(`${OUT_DIR}dev-flat.json`, 'utf8')), rules.terrain);
-    const game = createGame(map, rules);
-    const world = game.world;
+    // The 30-unit test force on player 0's start (the session gives player 0 an MCV instead since card 401).
+    // This test is about movement, so player 1 gets nothing.
+    const world = newSkirmishWorld(map, rules, 0x1996);
+    for (const cmd of forceSpawnCommands(world, 0, map.starts[0]!.cell)) world.enqueue({ tick: 0, player: 0, cmd });
     stepWorld(world);
-    // Player 1's enemy force (card 302) and ford outpost (card 303) stand across the river. This
-    // test is about movement, so they are put to sleep: no scans, no return fire.
-    const enemy = world.state.actors.filter((a) => a.owner === 1).map((a) => a.id);
-    world.enqueue({ tick: world.state.tick, player: 1, cmd: { t: 'mission', ids: enemy, mission: 'sleep' } });
     const own = () => world.state.actors.filter((a) => a.owner === 0);
     const ids = own().map((a) => a.id);
     expect(ids).toHaveLength(30);

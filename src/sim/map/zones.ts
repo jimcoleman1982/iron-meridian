@@ -16,21 +16,29 @@
  * Besides one zone kind per locomotor there is the crusher kind
  * (ZONE_CRUSHER): track movement that may also cross crushable walls.
  *
+ * Structures (card 401): a live world rebuilds its zones with its
+ * structure layer attached (src/sim/map/cells.ts), so a cell held by a
+ * structure belongs to no zone. Placing or removing a structure marks its
+ * cells changed, which rebuilds the zones at the end of the tick.
+ *
  * Deterministic: cells are scanned in ascending index order, so zone ids
  * depend only on the grid.
  */
-import { LOCO, LOCO_COUNT, ZONE_CRUSHER, ZONE_KINDS, type ZoneGrid, type ZoneSet } from './types';
+import { LOCO, LOCO_COUNT, ZONE_CRUSHER, ZONE_KINDS, type BlockedGrid, type ZoneGrid, type ZoneSet } from './types';
 
 /**
  * True when a zone kind (a LOCO code or ZONE_CRUSHER) may stand in a cell,
- * ignoring units and buildings.
+ * ignoring units. Structures block only when the grid carries the
+ * structure layer (a live world's zones do, card 401; `state.map` alone
+ * does not, so movement checks buildings itself).
  */
-export function isPassable(grid: ZoneGrid, kind: number, cell: number): boolean {
+export function isPassable(grid: BlockedGrid, kind: number, cell: number): boolean {
   if (kind === LOCO.wing) return true;
   const x = cell % grid.w;
   const y = (cell - x) / grid.w;
   const b = grid.bounds;
   if (x < b.x || y < b.y || x >= b.x + b.w || y >= b.y + b.h) return false;
+  if ((grid.buildingAt?.[cell] ?? 0) !== 0) return false;
   let loco = kind;
   if (kind === ZONE_CRUSHER) {
     if ((grid.crushable?.[cell] ?? 0) !== 0) return true;
@@ -65,7 +73,7 @@ export const ALL_ZONE_KINDS: readonly number[] = Array.from({ length: ZONE_KINDS
  * Recomputes zone ids in place. Pass `locomotors` (zone kinds: LOCO codes
  * or ZONE_CRUSHER) to rebuild only some; by default all are rebuilt.
  */
-export function rebuild(zones: ZoneSet, grid: ZoneGrid, locomotors?: readonly number[]): void {
+export function rebuild(zones: ZoneSet, grid: BlockedGrid, locomotors?: readonly number[]): void {
   if (zones.w !== grid.w || zones.h !== grid.h) throw new RangeError('rebuild: zone set and grid sizes differ');
   const list = locomotors ?? ALL_ZONE_KINDS;
   const n = grid.w * grid.h;
@@ -100,7 +108,7 @@ export function rebuild(zones: ZoneSet, grid: ZoneGrid, locomotors?: readonly nu
   }
 }
 
-function visit(grid: ZoneGrid, loco: number, ids: Uint16Array, stack: Int32Array, top: number, cell: number, zone: number): number {
+function visit(grid: BlockedGrid, loco: number, ids: Uint16Array, stack: Int32Array, top: number, cell: number, zone: number): number {
   if (ids[cell] !== 0 || !isPassable(grid, loco, cell)) return top;
   ids[cell] = zone;
   stack[top] = cell;

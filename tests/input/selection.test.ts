@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CELL_PX } from '../../src/core/fixed';
-import { createGame, TEST_FORCE } from '../../src/game/session';
+import { createGame, START_FORCE } from '../../src/game/session';
 import {
   ControlGroups,
   GROUP_DOUBLE_PRESS_MS,
@@ -209,27 +209,42 @@ describe('control groups', () => {
 });
 
 describe('the session test force', () => {
-  it('spawns 10 medium tanks, 10 light tanks and 10 riflemen for player 0, no two vehicles sharing a cell', () => {
+  it('gives player 0 an MCV on its start and the start force south of it, clear of the yard it deploys into (card 401)', () => {
     const map = mapFromAscii(`
       . . . . . . . . . . . .
       . . . . . . . . . . . .
-      . . . . . . . . . . . .
       . . . . . 1 . . . . . .
+      . . . . . . . . . . . .
+      . . . . . . . . . . . .
+      . . . . . . . . . . . .
+      . . . . . . . . . . . .
+      . . . . . . . . . . . .
+      . . . . . . . . . . . .
       . . . . . . . . . . . .
       . . . . . . . . . . . .
       . . . . . . . . . . . 2`);
     const game = createGame(map);
     game.step();
     const actors = game.world.state.actors.filter((a) => a.owner === 0);
-    expect(actors).toHaveLength(30);
-    expect(TEST_FORCE.reduce((n, f) => n + f.count, 0)).toBe(30);
+    const size = START_FORCE.reduce((n, f) => n + f.count, 0);
+    expect(actors).toHaveLength(size + 1);
+    expect(actors[0]!.defId).toBe('mcv');
+    expect(actors[0]!.pos!.cell).toBe(cellAt(map, 5, 2));
     const count = (def: string): number => actors.filter((a) => a.defId === def).length;
-    expect([count('medium_tank'), count('light_tank'), count('rifle_infantry')]).toEqual([10, 10, 10]);
+    expect([count('medium_tank'), count('light_tank'), count('rifle_infantry')]).toEqual(START_FORCE.map((f) => f.count));
     const vehicleCells = actors.filter((a) => a.pos!.spot === undefined).map((a) => a.pos!.cell);
-    expect(new Set(vehicleCells).size).toBe(20);
-    const infantryCells = actors.filter((a) => a.pos!.spot !== undefined).map((a) => a.pos!.cell);
-    expect(new Set(infantryCells).size).toBe(2);
-    for (const c of new Set(infantryCells)) expect(vehicleCells).not.toContain(c);
+    expect(new Set(vehicleCells).size).toBe(vehicleCells.length);
+    // Nobody stands in the 3 x 4 box (yard plus bib) the MCV deploys into.
+    for (const a of actors.slice(1)) {
+      const x = a.pos!.cell % map.w;
+      const y = Math.floor(a.pos!.cell / map.w);
+      expect(x >= 4 && x <= 6 && y >= 1 && y <= 4, `${a.defId} at ${x},${y}`).toBe(false);
+    }
+    // And the MCV can deploy where it stands.
+    game.issue({ t: 'deploy', id: actors[0]!.id });
+    game.step();
+    game.step();
+    expect(game.world.state.actors.some((a) => a.defId === 'construction_yard' && a.owner === 0)).toBe(true);
   });
 
   it('player 1 gets the card 302 enemy force at the second start: 6 light tanks and 6 riflemen', () => {
