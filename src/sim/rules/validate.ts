@@ -174,11 +174,22 @@ function checkReferences(c: Omit<Content, 'rules'>, errors: string[]): void {
     }
   };
 
+  const structureById = new Map(c.structures.map((s) => [s.id, s]));
+  const projectileById = new Map(c.projectiles.map((p) => [p.id, p]));
+
   for (const u of c.units) {
     const where = `units.${u.id}`;
     if (u.tags.length === 0) errors.push(`${where}: every unit needs at least one tag`);
     checkOwned(where, u.factions, u.displayName);
     for (const p of u.prerequisites) need(where, 'prerequisites', p, structures, 'structure');
+    for (const b of u.builtAt) {
+      need(where, 'builtAt', b, structures, 'structure');
+      const factory = structureById.get(b);
+      if (factory && factory.produces !== u.kind) {
+        errors.push(`${where}: builtAt "${b}" produces ${String(factory.produces)}, not ${u.kind}`);
+      }
+    }
+    if (u.techLevel >= 0 && u.builtAt.length === 0) errors.push(`${where}: buildable unit has no builtAt structure`);
     need(where, 'primary', u.primary, weapons, 'weapon');
     need(where, 'secondary', u.secondary, weapons, 'weapon');
     need(where, 'deploysTo', u.deploysTo, structures, 'structure');
@@ -203,6 +214,15 @@ function checkReferences(c: Omit<Content, 'rules'>, errors: string[]): void {
     }
     need(where, 'crewType', s.crewType, units, 'unit');
     for (const w of s.weapons) need(where, 'weapons', w, weapons, 'weapon');
+    for (const a of s.alsoSatisfies) need(where, 'alsoSatisfies', a, structures, 'structure');
+    need(where, 'fakeOf', s.fakeOf, structures, 'structure');
+    need(where, 'mine.warhead', s.mine?.warhead, warheads, 'warhead');
+    for (const sp of s.supportPowers) {
+      const at = `supportPowers.${sp.power}`;
+      need(where, `${at}.warhead`, sp.warhead, warheads, 'warhead');
+      need(where, `${at}.aircraft`, sp.aircraft, units, 'unit');
+      need(where, `${at}.payloadUnit`, sp.payloadUnit, units, 'unit');
+    }
     if (s.valueForRefund !== undefined && s.valueForRefund > s.cost) {
       errors.push(`${where}: valueForRefund ${s.valueForRefund} is above cost ${s.cost}`);
     }
@@ -212,5 +232,16 @@ function checkReferences(c: Omit<Content, 'rules'>, errors: string[]): void {
     const where = `weapons.${w.id}`;
     need(where, 'projectile', w.projectile, projectiles, 'projectile');
     need(where, 'warhead', w.warhead, warheads, 'warhead');
+    if (w.targets !== undefined) {
+      const air = w.targets.includes('air');
+      const sub = w.targets.includes('submerged');
+      if (w.antiAir !== air) errors.push(`${where}: antiAir is ${w.antiAir} but targets ${air ? 'include' : 'omit'} air`);
+      if (w.antiSub !== sub) errors.push(`${where}: antiSub is ${w.antiSub} but targets ${sub ? 'include' : 'omit'} submerged`);
+      const proj = projectileById.get(w.projectile);
+      if (proj && air && !proj.antiAir) errors.push(`${where}: targets air but projectile "${proj.id}" is not anti-air`);
+      if (proj && sub && !proj.antiSub) errors.push(`${where}: targets submerged but projectile "${proj.id}" is not anti-sub`);
+    } else if (w.antiAir || w.antiSub) {
+      errors.push(`${where}: antiAir or antiSub set without targets`);
+    }
   }
 }

@@ -37,7 +37,7 @@ describe('content validator', () => {
     expect(rifle.displayName.directorate).toBe('Levy Rifleman');
     expect(c.structures.find((s) => s.id === 'power_plant')!.placement.terrain).toBe('land');
     expect(c.rules.constants.ticksPerSecond.value).toBe(15);
-    expect(c.rules.flags.transportHelicopterBuildable.value).toBe(true);
+    expect(c.rules.flags.transportHeliBuildable.value).toBe(true);
   });
 
   it('every definition carries a source tag', () => {

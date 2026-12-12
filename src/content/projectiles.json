@@ -3,11 +3,123 @@
     "id": "invisible",
     "invisible": true,
     "tags": ["instant"],
+    "voiceAliases": ["instant", "hitscan"],
     "source": "ra1-rules"
   },
   {
     "id": "cannon_shell",
     "tags": ["shell", "straight"],
+    "voiceAliases": ["shell", "cannon shell"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "heat_seeker",
+    "armTicks": 2,
+    "high": true,
+    "proximity": true,
+    "ranged": true,
+    "inaccurate": true,
+    "antiAir": true,
+    "homingRot": 5,
+    "tags": ["missile", "homing"],
+    "voiceAliases": ["heat seeker", "seeker missile"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "laser_guided",
+    "antiAir": true,
+    "homingRot": 20,
+    "tags": ["missile", "homing"],
+    "voiceAliases": ["guided missile", "laser guided"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "aa_missile",
+    "antiAir": true,
+    "antiGround": false,
+    "homingRot": 20,
+    "tags": ["missile", "homing", "anti_air"],
+    "voiceAliases": ["anti air missile", "aa missile"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "lobbed_grenade",
+    "high": true,
+    "arcing": true,
+    "inaccurate": true,
+    "tags": ["arcing"],
+    "voiceAliases": ["lobbed grenade", "grenade arc"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "ballistic_shell",
+    "high": true,
+    "arcing": true,
+    "inaccurate": true,
+    "tags": ["arcing", "shell"],
+    "voiceAliases": ["ballistic shell", "artillery shell"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "long_range_rocket",
+    "armTicks": 10,
+    "high": true,
+    "proximity": true,
+    "ranged": true,
+    "inaccurate": true,
+    "tags": ["rocket"],
+    "voiceAliases": ["long range rocket", "heavy rocket"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "fireball",
+    "animates": true,
+    "tags": ["fire"],
+    "voiceAliases": ["fireball", "flame ball"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "dog_leap",
+    "proximity": true,
+    "homingRot": 20,
+    "tags": ["melee"],
+    "voiceAliases": ["leap", "pounce"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "flak",
+    "invisible": true,
+    "antiAir": true,
+    "antiGround": false,
+    "tags": ["instant", "anti_air"],
+    "voiceAliases": ["flak", "ack"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "torpedo",
+    "underwater": true,
+    "antiSub": true,
+    "tags": ["torpedo", "underwater"],
+    "voiceAliases": ["torpedo", "fish"],
+    "source": "ra1-rules",
+    "note": "Travels only through water. antiGround stays on so it can hit surface ships."
+  },
+  {
+    "id": "depth_charge",
+    "antiSub": true,
+    "antiGround": false,
+    "arcing": true,
+    "inaccurate": true,
+    "tags": ["depth_charge", "arcing"],
+    "voiceAliases": ["depth charge", "ash can"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "parachute_bomb",
+    "dropping": true,
+    "parachuted": true,
+    "tags": ["bomb", "dropping"],
+    "voiceAliases": ["parachute bomb", "para bomb"],
     "source": "ra1-rules"
   }
 ]

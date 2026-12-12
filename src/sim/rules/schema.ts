@@ -27,6 +27,26 @@ export const UNIT_KINDS = ['infantry', 'vehicle', 'aircraft', 'vessel'] as const
 export const LOCOMOTORS = ['foot', 'track', 'wheel', 'float', 'rotor', 'fixedwing'] as const;
 export const PRODUCTION_CATEGORIES = ['structure', 'infantry', 'vehicle', 'aircraft', 'vessel'] as const;
 export const FACTION_SIDES = ['west', 'east'] as const;
+/**
+ * Target layers a weapon can hit. ground: land units, infantry, structures
+ * and landed aircraft. air: flying aircraft. naval: surface vessels (and,
+ * for shooters that are not vessels, surfaced submarines). submerged:
+ * submarines; a vessel needs an anti-sub weapon to hit a submarine even when
+ * it is surfaced (research/08 section 4.4).
+ */
+export const TARGET_LAYERS = ['ground', 'air', 'naval', 'submerged'] as const;
+export const DIFFICULTIES = ['easy', 'normal', 'hard'] as const;
+/** Support powers a structure can grant (research/10 section 3). */
+export const SUPPORT_POWERS = [
+  'nuke',
+  'curtain',
+  'chrono',
+  'gps',
+  'spy_plane',
+  'paratroopers',
+  'parabombs',
+  'sonar_pulse',
+] as const;
 
 const ID_PATTERN = /^[a-z][a-z0-9_]*$/;
 const ALIAS_PATTERN = /^[a-z0-9][a-z0-9 -]*$/;
@@ -55,6 +75,8 @@ const common = {
   tags: v.optional(v.array(TagSchema), []),
   voiceAliases: v.optional(v.array(AliasSchema), []),
   source: SourceSchema,
+  /** Free text for reviewers: where a value came from, or why it is ours. */
+  note: v.optional(Text),
 };
 
 /** Fields every raw entry may have before extends is resolved. */
@@ -122,9 +144,20 @@ const CargoSchema = v.strictObject({
 const InfantrySchema = v.strictObject({
   canCrawl: flag(true),
   fraidycat: flag(false),
+  /** Can enter enemy buildings (engineer, spy, thief, commando). */
   infiltrate: flag(false),
+  /** Commando: plants a charge that destroys a building. */
   c4: flag(false),
+  /** Dog: a bite kills its target outright; the only unit that may target a disguised spy. */
   isCanine: flag(false),
+  /** Captures enemy buildings at or under the capture threshold, else damages them; renovates own buildings. */
+  engineer: flag(false),
+  /** Shows as a rifleman in the viewer's colors to other players; not auto-targeted except by dogs. */
+  disguise: flag(false),
+  /** Steals half the victim's money from a storage building. */
+  thief: flag(false),
+  /** Heals friendly infantry with a negative-damage weapon. */
+  medic: flag(false),
 });
 
 const SpecialSchema = v.strictObject({
@@ -145,6 +178,8 @@ export const UnitSchema = v.strictObject({
   techLevel: v.pipe(Int, v.minValue(-1)),
   /** Structures required in addition to a factory that produces this unit's kind. */
   prerequisites: v.optional(v.array(IdSchema), []),
+  /** Structures that can produce this unit (any one of them). Empty for units that are never built. */
+  builtAt: v.optional(v.array(IdSchema), []),
   /** Override; when absent, build time comes from cost and the rules formula. */
   buildTimeTicks: v.optional(PosInt),
   hp: PosInt,
@@ -154,8 +189,8 @@ export const UnitSchema = v.strictObject({
   locomotor: v.picklist(LOCOMOTORS),
   /** Facing units (of 256) per tick. Omitted for infantry, which turn instantly. */
   rot: v.optional(NonNegInt),
-  /** Sprite rotation frames. */
-  facings: v.picklist([8, 32]),
+  /** Sprite rotation frames; 1 for a sprite that never rotates. */
+  facings: v.picklist([1, 8, 32]),
   /** Cells. */
   sight: NonNegInt,
   /** Cells; absent means use the weapon range. */
@@ -175,6 +210,8 @@ export const UnitSchema = v.strictObject({
   selfHealing: flag(false),
   explodes: flag(false),
   crewed: flag(false),
+  /** Uses the house color band. */
+  remap: flag(true),
   /** Structure id this unit deploys into. */
   deploysTo: v.optional(IdSchema),
   infantry: v.optional(InfantrySchema),
@@ -221,6 +258,45 @@ const WallSchema = v.strictObject({
 
 const CellOffset = v.tuple([Int, Int]);
 
+/** A support power granted by a structure (research/10 section 3, research/08 section 1.3). */
+const SupportPowerSchema = v.strictObject({
+  power: v.picklist(SUPPORT_POWERS),
+  rechargeTicks: PosInt,
+  /** Charging pauses while the house is under full power. */
+  requiresPower: v.boolean(),
+  /** Minimum house tech level for the power to appear. */
+  techLevel: v.optional(Int),
+  /** Fires itself when charged (no target click). */
+  autoFire: flag(false),
+  /** Used once per structure, then gone. */
+  oneShot: flag(false),
+  /** False for powers the original kept out of skirmish. */
+  skirmish: flag(true),
+  /** owner: the structure's owner gets it. infiltrator: an enemy who spies the structure gets it. */
+  grantedTo: v.optional(v.picklist(['owner', 'infiltrator']), 'owner'),
+  durationTicks: v.optional(PosInt),
+  radiusCells: v.optional(Cells),
+  damage: v.optional(Int),
+  warhead: v.optional(IdSchema),
+  /** Unit id of the aircraft that delivers the power. */
+  aircraft: v.optional(IdSchema),
+  payloadUnit: v.optional(IdSchema),
+  payloadCount: v.optional(PosInt),
+  note: v.optional(Text),
+});
+
+/** A mine: an invisible one-cell structure that detonates when an enemy enters (research/10 section 2.2). */
+const MineSchema = v.strictObject({
+  damage: PosInt,
+  warhead: IdSchema,
+  /** What sets it off. */
+  triggeredBy: v.pipe(v.array(v.picklist(['infantry', 'vehicle'])), v.minLength(1)),
+  /** Splash radius around the cell center against infantry; 0 hits only the unit that entered. */
+  radiusLeptons: v.optional(NonNegInt, 0),
+  /** Damage dealt to a vehicle that sets off a mine aimed at infantry. */
+  vehicleDamage: v.optional(NonNegInt),
+});
+
 export const StructureSchema = v.strictObject({
   ...common,
   factions: v.pipe(v.array(IdSchema), v.minLength(1)),
@@ -230,6 +306,8 @@ export const StructureSchema = v.strictObject({
   valueForRefund: v.optional(NonNegInt),
   /** Free unit delivered on completion, per faction id. */
   bundledUnit: v.optional(v.record(IdSchema, IdSchema)),
+  /** Uses the house color band. */
+  remap: flag(true),
   buildTimeTicks: v.optional(PosInt),
   hp: PosInt,
   armor: v.picklist(ARMOR_CLASSES),
@@ -240,6 +318,8 @@ export const StructureSchema = v.strictObject({
   sight: NonNegInt,
   techLevel: v.pipe(Int, v.minValue(-1)),
   prerequisites: v.optional(v.array(IdSchema), []),
+  /** Owning this structure also satisfies these prerequisites (advanced power counts as power). */
+  alsoSatisfies: v.optional(v.array(IdSchema), []),
   footprint: FootprintSchema,
   placement: v.optional(PlacementSchema, { terrain: 'land', anchorsBase: true }),
   produces: v.optional(v.nullable(v.picklist(PRODUCTION_CATEGORIES)), null),
@@ -253,15 +333,34 @@ export const StructureSchema = v.strictObject({
   /** Spawns survivors when sold or destroyed. */
   crewed: flag(false),
   crewType: v.optional(IdSchema),
+  /** Most survivors that walk out when sold. */
+  crewCount: v.optional(NonNegInt),
   wall: v.optional(WallSchema),
   weapons: v.optional(v.array(IdSchema), []),
   turretRot: v.optional(NonNegInt),
   /** Charges up before firing (arc tower style). */
   charges: flag(false),
-  /** Support power granted, such as nuke or gps. */
-  special: v.optional(IdSchema),
+  /** Support powers granted while this structure stands. */
+  supportPowers: v.optional(v.array(SupportPowerSchema), []),
   dockSlots: v.optional(NonNegInt),
   reloadsAmmo: flag(false),
+  /** Repairs and rearms units parked on it (service depot). */
+  repairsUnits: flag(false),
+  /** Turns on the radar minimap while powered. */
+  providesRadar: flag(false),
+  /** A radar jammer in range shuts it down. */
+  jammable: flag(false),
+  /** Reveals adjacent submerged submarines. */
+  sensors: flag(false),
+  /** Re-shrouds this many cells around itself for enemies while powered. */
+  gapRadius: v.optional(Cells),
+  /** Decoy: looks like this structure to enemies, does nothing. */
+  fakeOf: v.optional(IdSchema),
+  /** Enemies never see it (mines). */
+  invisible: flag(false),
+  /** Explodes when destroyed (barrels). */
+  explodes: flag(false),
+  mine: v.optional(MineSchema),
 });
 export type StructureDef = v.InferOutput<typeof StructureSchema>;
 
@@ -282,6 +381,12 @@ export const WeaponSchema = v.strictObject({
   warhead: IdSchema,
   /** Above 1 makes the owner a two-shooter. */
   burst: v.optional(PosInt, 1),
+  /** Layers this weapon may fire at. Must agree with antiAir, antiSub and the projectile flags. */
+  targets: v.optional(v.pipe(v.array(v.picklist(TARGET_LAYERS)), v.minLength(1))),
+  /** Can hit flying aircraft. */
+  antiAir: flag(false),
+  /** Can hit submarines. */
+  antiSub: flag(false),
   turboBoost: flag(false),
   suppress: flag(false),
   charges: flag(false),
@@ -355,6 +460,12 @@ export type TerrainDef = v.InferOutput<typeof TerrainSchema>;
 
 const ConstantSchema = v.strictObject({ value: Int, source: SourceSchema, note: v.optional(Text) });
 const FlagSchema = v.strictObject({ value: v.boolean(), source: SourceSchema, note: v.optional(Text) });
+const IntSettingSchema = ConstantSchema;
+const DifficultyListSchema = v.strictObject({
+  value: v.array(v.picklist(DIFFICULTIES)),
+  source: SourceSchema,
+  note: v.optional(Text),
+});
 
 export const RulesSchema = v.strictObject({
   constants: v.strictObject({
@@ -367,7 +478,6 @@ export const RulesSchema = v.strictObject({
     productionPaymentSteps: ConstantSchema,
     lowPowerFloorPercent: ConstantSchema,
     lowPowerCeilingPercent: ConstantSchema,
-    startingCredits: ConstantSchema,
     startingCreditsAlternative: ConstantSchema,
     oreValuePerBale: ConstantSchema,
     gemValuePerBale: ConstantSchema,
@@ -405,14 +515,17 @@ export const RulesSchema = v.strictObject({
     aiBaseShufflePercent: ConstantSchema,
     aiDefenseMaxRecruits: ConstantSchema,
     advisorCooldownTicks: ConstantSchema,
+    twoShooterRearmTicks: ConstantSchema,
+    selfHealThresholdPercent: ConstantSchema,
   }),
   flags: v.strictObject({
     buildQueue: FlagSchema,
     attackMove: FlagSchema,
     stances: FlagSchema,
-    selectAllOfType: FlagSchema,
+    selectByType: FlagSchema,
     rightClickOnlyCancels: FlagSchema,
-    permanentShroud: FlagSchema,
+    /** False is the original: revealed shroud never comes back, no fog that re-hides units. */
+    fogRehides: FlagSchema,
     healthBarsOnlyWhenSelected: FlagSchema,
     veterancy: FlagSchema,
     husks: FlagSchema,
@@ -421,11 +534,12 @@ export const RulesSchema = v.strictObject({
     lowPowerDisablesRadar: FlagSchema,
     engineerCaptureThreshold: FlagSchema,
     westFixedWingAndAirfieldPowers: FlagSchema,
-    transportHelicopterBuildable: FlagSchema,
+    transportHeliBuildable: FlagSchema,
     aircraftRevealShroud: FlagSchema,
-    aiOmniscientEasy: FlagSchema,
-    aiOmniscientNormal: FlagSchema,
-    aiOmniscientHard: FlagSchema,
+    /** Skirmish starting credits. */
+    defaultCredits: IntSettingSchema,
+    /** Difficulties at which the AI sees the whole map. */
+    aiOmniscientAt: DifficultyListSchema,
   }),
 });
 export type Rules = v.InferOutput<typeof RulesSchema>;

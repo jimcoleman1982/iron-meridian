@@ -1,92 +1,116 @@
 {
   "constants": {
-    "ticksPerSecond": { "value": 15, "source": "ra1-code" },
-    "leptonsPerCell": { "value": 256, "source": "ra1-code" },
-    "cellPx": { "value": 24, "source": "ra1-code" },
-    "facings": { "value": 256, "source": "ra1-code" },
-    "maxMapCells": { "value": 128, "source": "ra1-code" },
+    "ticksPerSecond": {"value": 15, "source": "ra1-code"},
+    "leptonsPerCell": {"value": 256, "source": "ra1-code"},
+    "cellPx": {"value": 24, "source": "ra1-code"},
+    "facings": {"value": 256, "source": "ra1-code"},
+    "maxMapCells": {"value": 128, "source": "ra1-code"},
     "buildTicksPer1000Credits": {
       "value": 720,
       "source": "ra1-rules",
-      "note": "0.8 minutes per 1000 credits at 900 ticks per minute, so ticks = cost x 0.72"
+      "note": "Build time factor 0.72: ticks = cost x 0.72 (0.8 minutes per 1000 credits at 900 ticks per minute), then house biases, divided by factory count, then the low power multiplier"
     },
-    "productionPaymentSteps": { "value": 54, "source": "ra1-code" },
+    "productionPaymentSteps": {"value": 54, "source": "ra1-code"},
     "lowPowerFloorPercent": {
       "value": 50,
       "source": "ra1-code",
-      "note": "power fraction under this is treated as this (up to 2x slower)"
+      "note": "Power fraction under 50% is treated as 50%, so production runs up to 2x slower"
     },
     "lowPowerCeilingPercent": {
       "value": 75,
       "source": "ra1-code",
-      "note": "power fraction between this and 100 is treated as this (1.33x slower)"
+      "note": "Power fraction from 75% up to (not including) 100% is treated as 75%, so production runs 1.33x slower"
     },
-    "startingCredits": { "value": 10000, "source": "ra1-rules" },
-    "startingCreditsAlternative": { "value": 5000, "source": "ours", "note": "menu option" },
-    "oreValuePerBale": { "value": 25, "source": "ra1-rules" },
-    "gemValuePerBale": { "value": 50, "source": "ra1-rules" },
-    "harvesterCapacityBales": { "value": 28, "source": "ra1-rules" },
-    "oreStages": { "value": 12, "source": "ra1-code" },
-    "oreSpreadMinStage": { "value": 7, "source": "ra1-code" },
-    "gemStages": { "value": 3, "source": "ra1-code" },
-    "gemBalesPerScoop": { "value": 4, "source": "ra1-code" },
-    "scoopTicksPerBale": { "value": 9, "source": "ra1-code" },
-    "dumpTicks": { "value": 22, "source": "ra1-code" },
-    "oreGrowthIntervalTicks": { "value": 1800, "source": "ra1-rules" },
-    "refineryStorage": { "value": 2000, "source": "ra1-rules" },
-    "siloStorage": { "value": 1500, "source": "ra1-rules" },
+    "startingCreditsAlternative": {"value": 5000, "source": "ours", "note": "menu option"},
+    "oreValuePerBale": {"value": 25, "source": "ra1-rules"},
+    "gemValuePerBale": {"value": 50, "source": "ra1-rules"},
+    "harvesterCapacityBales": {"value": 28, "source": "ra1-rules"},
+    "oreStages": {"value": 12, "source": "ra1-code"},
+    "oreSpreadMinStage": {"value": 7, "source": "ra1-code"},
+    "gemStages": {"value": 3, "source": "ra1-code"},
+    "gemBalesPerScoop": {"value": 4, "source": "ra1-code"},
+    "scoopTicksPerBale": {"value": 9, "source": "ra1-code"},
+    "dumpTicks": {"value": 22, "source": "ra1-code"},
+    "oreGrowthIntervalTicks": {"value": 1800, "source": "ra1-rules"},
+    "refineryStorage": {"value": 2000, "source": "ra1-rules"},
+    "siloStorage": {"value": 1500, "source": "ra1-rules"},
     "buildAdjacencyCells": {
       "value": 2,
       "source": "ra1-code",
-      "note": "research/01 section 4.2: with Adjacent=1 a footprint cell passes within 2 cells (8-way) of an own anchor building or bib, so a one-cell gap is allowed"
+      "note": "research/01 section 4.2 (followed, per the scaffold section 6 ruling): with the INI default Adjacent=1 the code checks the 8 neighbours of each footprint cell and then their neighbours, so an own anchor building or bib within 2 cells (a one-cell gap) passes. research/12 lists the same default Adjacent=1 and reads it as 1 cell; that reading skips the second neighbour pass"
     },
-    "navalYardRadiusCells": { "value": 8, "source": "ra1-rules" },
-    "infantryPerCell": { "value": 5, "source": "ra1-code" },
-    "damageMin": { "value": 1, "source": "ra1-code" },
-    "damageMax": { "value": 1000, "source": "ra1-code" },
-    "explosionRadiusLeptons": { "value": 384, "source": "ra1-code", "note": "1.5 cells" },
-    "flyingDamagePercent": { "value": 50, "source": "ra1-code" },
-    "arcGravity": { "value": 3, "source": "ra1-rules" },
-    "sellRefundPercent": { "value": 50, "source": "ra1-rules" },
-    "repairStepHp": { "value": 7, "source": "ra1-rules" },
-    "repairStepTicks": { "value": 14, "source": "ra1-rules" },
-    "repairCostPercent": { "value": 20, "source": "ra1-rules" },
-    "engineerCaptureHpPercent": { "value": 25, "source": "ra1-rules" },
-    "engineerDamageDivisor": { "value": 3, "source": "ra1-rules", "note": "deals max HP / 3 when above the capture threshold" },
-    "maxSightCells": { "value": 10, "source": "ra1-code" },
-    "padReloadTicksPerAmmo": { "value": 36, "source": "ra1-rules" },
-    "aiStrategyIntervalTicks": { "value": 75, "source": "ra1-code" },
-    "aiFirstWaveMinTicks": { "value": 2250, "source": "ra1-code" },
-    "aiFirstWaveMaxTicks": { "value": 9000, "source": "ra1-code" },
-    "aiWaveIntervalMinTicks": { "value": 1350, "source": "ra1-code" },
-    "aiWaveIntervalMaxTicks": { "value": 5400, "source": "ra1-code" },
-    "aiBaseShufflePercent": { "value": 67, "source": "ra1-code" },
-    "aiDefenseMaxRecruits": { "value": 6, "source": "ra1-code" },
-    "advisorCooldownTicks": { "value": 1800, "source": "ra1-code" }
+    "navalYardRadiusCells": {"value": 8, "source": "ra1-rules"},
+    "infantryPerCell": {"value": 5, "source": "ra1-code"},
+    "damageMin": {"value": 1, "source": "ra1-code"},
+    "damageMax": {"value": 1000, "source": "ra1-code"},
+    "explosionRadiusLeptons": {"value": 384, "source": "ra1-code", "note": "1.5 cells"},
+    "flyingDamagePercent": {"value": 50, "source": "ra1-code"},
+    "arcGravity": {"value": 3, "source": "ra1-rules"},
+    "sellRefundPercent": {"value": 50, "source": "ra1-rules"},
+    "repairStepHp": {"value": 7, "source": "ra1-rules"},
+    "repairStepTicks": {"value": 14, "source": "ra1-rules"},
+    "repairCostPercent": {"value": 20, "source": "ra1-rules"},
+    "engineerCaptureHpPercent": {"value": 25, "source": "ra1-rules"},
+    "engineerDamageDivisor": {"value": 3, "source": "ra1-rules", "note": "deals max HP / 3 when above the capture threshold"},
+    "maxSightCells": {"value": 10, "source": "ra1-code"},
+    "padReloadTicksPerAmmo": {"value": 36, "source": "ra1-rules"},
+    "aiStrategyIntervalTicks": {"value": 75, "source": "ra1-code"},
+    "aiFirstWaveMinTicks": {"value": 2250, "source": "ra1-code"},
+    "aiFirstWaveMaxTicks": {"value": 9000, "source": "ra1-code"},
+    "aiWaveIntervalMinTicks": {"value": 1350, "source": "ra1-code"},
+    "aiWaveIntervalMaxTicks": {"value": 5400, "source": "ra1-code"},
+    "aiBaseShufflePercent": {"value": 67, "source": "ra1-code"},
+    "aiDefenseMaxRecruits": {"value": 6, "source": "ra1-code"},
+    "advisorCooldownTicks": {"value": 1800, "source": "ra1-code"},
+    "twoShooterRearmTicks": {
+      "value": 3,
+      "source": "ra1-code",
+      "note": "A two-shooter fires, waits this long, fires again, then waits the full rate of fire"
+    },
+    "selfHealThresholdPercent": {
+      "value": 50,
+      "source": "ra1-rules",
+      "note": "Self-healing units gain 1 HP per repair step only at or below this health"
+    }
   },
   "flags": {
-    "buildQueue": { "value": false, "source": "ra1-code", "note": "one item per production category" },
-    "attackMove": { "value": false, "source": "ra1-code" },
-    "stances": { "value": false, "source": "ra1-code" },
-    "selectAllOfType": { "value": false, "source": "ra1-code" },
-    "rightClickOnlyCancels": { "value": true, "source": "ra1-code" },
-    "permanentShroud": { "value": true, "source": "ra1-code" },
-    "healthBarsOnlyWhenSelected": { "value": true, "source": "ra1-code" },
-    "veterancy": { "value": false, "source": "ra1-code" },
-    "husks": { "value": false, "source": "ra1-code" },
+    "buildQueue": {"value": false, "source": "ra1-code", "note": "one item per production category"},
+    "attackMove": {"value": false, "source": "ra1-code"},
+    "stances": {"value": false, "source": "ra1-code"},
+    "selectByType": {"value": false, "source": "ra1-code"},
+    "rightClickOnlyCancels": {"value": true, "source": "ra1-code"},
+    "fogRehides": {
+      "value": false,
+      "source": "ra1-code",
+      "note": "Shroud stays revealed once seen; no fog that re-hides units"
+    },
+    "healthBarsOnlyWhenSelected": {"value": true, "source": "ra1-code"},
+    "veterancy": {"value": false, "source": "ra1-code"},
+    "husks": {"value": false, "source": "ra1-code"},
     "harshLowPowerCurve": {
       "value": false,
       "source": "ours",
       "note": "false uses the 1.33x to 2x clamp; true uses the stacked code curve from research/01"
     },
-    "lowPowerStopsPoweredDefenses": { "value": true, "source": "ra1-code" },
-    "lowPowerDisablesRadar": { "value": true, "source": "ra1-code" },
-    "engineerCaptureThreshold": { "value": true, "source": "ra1-code" },
-    "westFixedWingAndAirfieldPowers": { "value": false, "source": "ra1-rules" },
-    "transportHelicopterBuildable": { "value": true, "source": "ours", "note": "card 4: buildable at a high tech level" },
-    "aircraftRevealShroud": { "value": false, "source": "ra1-code" },
-    "aiOmniscientEasy": { "value": false, "source": "ours" },
-    "aiOmniscientNormal": { "value": false, "source": "ours" },
-    "aiOmniscientHard": { "value": true, "source": "ra1-code" }
+    "lowPowerStopsPoweredDefenses": {"value": true, "source": "ra1-code"},
+    "lowPowerDisablesRadar": {"value": true, "source": "ra1-code"},
+    "engineerCaptureThreshold": {"value": true, "source": "ra1-code"},
+    "westFixedWingAndAirfieldPowers": {"value": false, "source": "ra1-rules"},
+    "transportHeliBuildable": {
+      "value": true,
+      "source": "ours",
+      "note": "card 4: buildable at the helipad for both sides at tech level 11"
+    },
+    "aircraftRevealShroud": {"value": false, "source": "ra1-code"},
+    "defaultCredits": {
+      "value": 10000,
+      "source": "ra1-rules",
+      "note": "card 4 and scaffold section 6: 10000 default, 5000 as a menu option"
+    },
+    "aiOmniscientAt": {
+      "value": ["hard"],
+      "source": "ours",
+      "note": "card 4: the original AI saw the whole map; we keep that at Hard only"
+    }
   }
 }

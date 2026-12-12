@@ -2,19 +2,81 @@
   {
     "id": "small_arms",
     "spread": 3,
-    "versus": { "none": 100, "wood": 50, "light": 60, "heavy": 25, "concrete": 25 },
+    "versus": {"none": 100, "wood": 50, "light": 60, "heavy": 25, "concrete": 25},
     "infantryDeath": "twirl",
     "tags": ["small_arms"],
+    "voiceAliases": ["small arms", "bullets"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "high_explosive",
+    "spread": 6,
+    "versus": {"none": 90, "wood": 75, "light": 60, "heavy": 25, "concrete": 100},
+    "damagesWalls": true,
+    "damagesWood": true,
+    "infantryDeath": "explode",
+    "tags": ["explosive"],
+    "voiceAliases": ["high explosive", "explosive"],
     "source": "ra1-rules"
   },
   {
     "id": "armor_piercing",
     "spread": 3,
-    "versus": { "none": 30, "wood": 75, "light": 75, "heavy": 100, "concrete": 50 },
+    "versus": {"none": 30, "wood": 75, "light": 75, "heavy": 100, "concrete": 50},
     "damagesWalls": true,
     "damagesWood": true,
     "infantryDeath": "flying",
     "tags": ["armor_piercing"],
+    "voiceAliases": ["armor piercing", "anti tank"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "fire",
+    "spread": 8,
+    "versus": {"none": 90, "wood": 100, "light": 60, "heavy": 25, "concrete": 50},
+    "damagesWood": true,
+    "infantryDeath": "burn",
+    "tags": ["fire"],
+    "voiceAliases": ["fire", "flame"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "hollow_point",
+    "spread": 1,
+    "versus": {"none": 100, "wood": 5, "light": 5, "heavy": 5, "concrete": 5},
+    "infantryDeath": "twirl",
+    "tags": ["small_arms", "anti_infantry"],
+    "voiceAliases": ["hollow point", "precision rounds"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "super",
+    "spread": 1,
+    "versus": {"none": 100, "wood": 100, "light": 100, "heavy": 100, "concrete": 100},
+    "infantryDeath": "electro",
+    "tags": ["electric"],
+    "voiceAliases": ["arc", "electric"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "organic",
+    "spread": 0,
+    "versus": {"none": 100, "wood": 0, "light": 0, "heavy": 0, "concrete": 0},
+    "infantryDeath": "instant",
+    "tags": ["organic"],
+    "voiceAliases": ["organic", "bite"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "nuclear",
+    "spread": 6,
+    "versus": {"none": 90, "wood": 100, "light": 60, "heavy": 25, "concrete": 50},
+    "damagesWalls": true,
+    "damagesWood": true,
+    "destroysOre": true,
+    "infantryDeath": "burn",
+    "tags": ["nuclear", "explosive"],
+    "voiceAliases": ["nuclear", "atomic"],
     "source": "ra1-rules"
   }
 ]
