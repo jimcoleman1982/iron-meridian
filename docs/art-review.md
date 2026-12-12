@@ -139,3 +139,43 @@ Reviewed with the Read tool: contact sheets `build/preview/shared.rifle_infantry
 - Lookup `shared.<id>.body` for all 11 ids; draw the `.shadow` sibling first. Convert the 0..255 facing with `facingIndex(f, 8)`.
 - `idle`, `dieShot` and `dieBlast` are not per facing; play them whatever the unit faces. Walk at 10 fps loops; fire and deaths hold the last frame.
 - Nothing in the game draws infantry from the atlas yet.
+
+## Card 605: effects, projectiles, shroud edges, cursors and HUD pieces (2026-12-12)
+
+Assets only; nothing draws them yet (card 607 wires them in). Generators: `tools/effects.ts` (fire, smoke and spark fields, the explosion builder, a rotated shape kit) with `assets/src/effects/{fx,projectiles,shroud}.ts`; `tools/ui-sprites.ts` (lines, rings, polygons, rims, quarter turns) with `assets/src/ui/{cursors,hud}.ts`. Registered through `card605Sprites()` in `allSprites()`. Five new sheets, one per group: `fx0` (1021 x 308), `proj0`, `shroud0`, `cursors0`, `hud0` (remap, for the rally flag). Every earlier sheet is byte-identical (a test packs with and without these sprites and compares).
+
+### Rules the art follows
+
+- Effects are fields, not hand frames: soft blobs with noisy edges that move with each blob. Heat maps to the fire ramp (white core, yellow, orange, dark red); smoke and dust are shaded per blob as a sphere lit from the upper left, so overlapping puffs read as billows; thin smoke fades by ordered dither, never alpha. Cooling flame sinks into its own smoke instead of leaving flat dark red.
+- Explosion sizes: tiny 4, small 7, medium 11, large 16, huge 23 px fireball radius; 10, 12, 14, 16, 18 frames at 15 fps (average 14). Pivot on the impact point, with room above for rising smoke.
+- Muzzle flashes pivot on the barrel tip: draw them at the unit's `barrelTip`. 8 facings x 3 steps, perFacing.
+- Projectiles: rockets and missiles 32 facings with 2 exhaust flicker steps; torpedo 32 facings, lower side tinted as under water, foam wake; nuke missile `idle` (no flame) and `flame` (2 steps). Shells are dots, the grenade tumbles in 4, the bomb sways in 4 under its parachute point.
+- Shroud: id `shroud.<reduceBlob(mask of MAPPED neighbors)>`, plus `shroud.solid` (unmapped cell) and `shroud.clear` (same as `shroud.255`). Black within 7 px of unmapped neighbors as a smooth union (convex corners of a reveal come out rounded), then a 2 px dither fringe. A test checks both sides of every shared edge on a random reveal compute the same depth.
+- Cursors: white with a yellow inner rim and a near-black outline, red for "not allowed". The atlas `pivot` is the hotspot. fps is 15 / research rate, rounded (rate 4 is 4 fps, rate 2 is 8 fps).
+
+### What was reviewed and what changed
+
+| Reviewed | Finding | Change |
+|---|---|---|
+| `fx.explosion_large`, first pass | Smoke was one flat grey slab; cooling fire left large flat dark red patches. | Per-blob sphere lighting with noise; heat mottled and shrinking to each blob's center as it cools; dull flame dithers into smoke. |
+| Same, second pass | Reads as flash, fireball, billowing smoke, dither fade. Debris sparks arc out. | None. |
+| `fx.nuke_blast` | The ground surge was a ring of separate beads; the fireball shrank after the flash. | 26 surge blobs, larger; flash grows into the fireball. Reads as a rising fireball, stem, rolling cap and surge. |
+| Fire loop | Stray flame specks beside the fire. | Flame masked to its envelope. The loop wraps seamlessly (tested). |
+| Arc hit | The first frames were a white blob that hid the forks. | Smaller core, blue glow instead of pale glass. |
+| Collapse dust | Two separate clouds with a gap. | Blobs spread evenly over the footprint. |
+| Rockets, missiles, torpedo strip at 32 facings | Rotate cleanly; nose and flame read at 1x; torpedo wake reads. | None. |
+| `shroud.ring` composite, first pass | Seamless, but every convex corner of a reveal was square. | Smooth-union depth with diagonal rules that keep shared edges exact. Corners now round. |
+| `cursor.set` composite | Everything read except the wrench, which was a blob with no jaw. | Wrench redrawn as an open jaw on a straight handle; it rocks over 24 frames. |
+| HUD sheet at 6x | Brackets, health frame and fills, pips, digits, hatch and the house-colored flag read. | None. |
+
+### Weakest, for a later pass
+
+1. The power-down icon is busy at 15 px: bolt, ring and slash compete.
+2. Single isolated revealed cells come out fully black (the smooth union covers them); RA auto-reveals neighbors to avoid such shapes, so the shroud card should too.
+3. The torpedo reads as a dark dart; the "half submerged" cue is only a darker side.
+4. No mini cursors for the radar (research marks some cursors "mini"); `cursor.radar` covers the radar box itself.
+
+### For the runtime (card 607)
+
+- Lookups: `fx.<name>`, `proj.<projectile id>` (fallbacks in `PROJECTILE_FALLBACKS`: invisible, flak, dog_leap), `shroud.<mask>`, `cursor.<name>`, `ui.<name>`. Specs to import: `FX_SPECS`, `EXPLOSION_SIZES`, `CURSOR_SPECS` (rate, hotspot), `BRACKET_LEGS`.
+- Directional sprites: `facingIndex(f, 32)` for projectiles, `facingIndex(f, 8)` for muzzle flashes.

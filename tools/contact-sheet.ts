@@ -27,6 +27,7 @@ import {
   type Palette,
   type SpriteDef,
 } from '../src/render/atlasData';
+import { reduceBlob } from '../src/render/tileset';
 
 export const PREVIEW_DIR = fileURLToPath(new URL('../build/preview/', import.meta.url));
 const ASSETS_DIR = fileURLToPath(new URL('../public/assets/', import.meta.url));
@@ -264,13 +265,115 @@ export function renderPreview(atlas: AtlasDoc, images: Map<string, SheetImage>, 
 
 /**
  * Sprite ids that get their own preview (shadow siblings are drawn under
- * their owner). Terrain tiles are reviewed as composites by tools/tiles.ts.
+ * their owner). Terrain tiles are reviewed as composites by tools/tiles.ts,
+ * shroud edges as the composite `shroud.ring.png` below.
  */
 export function previewIds(atlas: AtlasDoc): string[] {
   const shadows = new Set(Object.values(atlas.sprites).flatMap((s) => (s.shadow ? [s.shadow] : [])));
   return Object.keys(atlas.sprites)
-    .filter((id) => !shadows.has(id) && !id.startsWith('terrain.'))
+    .filter((id) => !shadows.has(id) && !id.startsWith('terrain.') && !id.startsWith('shroud.'))
     .sort();
+}
+
+/** Draws frame `index` of a sprite with its pivot at (px, py) in logical pixels, at `scale`. */
+function blitAt(out: Canvas, img: SheetImage, sp: SpriteDef, index: number, px: number, py: number, scale: number): void {
+  const f = sp.frames[index];
+  if (!f) return;
+  for (let y = 0; y < f.h; y++) {
+    for (let x = 0; x < f.w; x++) {
+      const i = ((f.y + y) * img.w + f.x + x) * 4;
+      if (img.data[i + 3] === 0) continue;
+      const rgb = (img.data[i]! << 16) | (img.data[i + 1]! << 8) | img.data[i + 2]!;
+      out.rect((px - sp.pivot[0] + f.ox + x) * scale, (py - sp.pivot[1] + f.oy + y) * scale, scale, scale, rgb);
+    }
+  }
+}
+
+/**
+ * Shroud review (card 605): a small map with a revealed disc, a ragged
+ * reveal, a one-cell hole and lone diagonal cells, drawn through the
+ * `shroud.<mask>` tiles over grass at 2x, so the soft ring and every
+ * join can be checked by eye.
+ */
+export function shroudRing(atlas: AtlasDoc, images: Map<string, SheetImage>, palette: Palette): Canvas | null {
+  if (!atlas.sprites['shroud.solid']) return null;
+  const W = 22;
+  const H = 14;
+  const mapped = (x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= W || y >= H) return false;
+    const dx = x - 6;
+    const dy = y - 6.5;
+    if (dx * dx + dy * dy <= 4.6 * 4.6) return true; // disc
+    if (x >= 13 && x <= 19 && y >= 2 && y <= 10 && !(x === 16 && y === 6) && (x + y * 3) % 7 !== 0) return true; // ragged block with a hole
+    return (x === 11 && y === 12) || (x === 12 && y === 11) || (x === 20 && y === 12);
+  };
+  const scale = 2;
+  const grassRamp = palette.ramps.grass!;
+  const out = new Canvas(W * 24 * scale, H * 24 * scale, hexToRgb(palette.colors[grassRamp.start + 7]!));
+  // A faint 24 px grid on the ground so cell borders can be judged.
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) out.rect(x * 24 * scale, y * 24 * scale, scale, scale, hexToRgb(palette.colors[grassRamp.start + 10]!));
+  const bits: [number, number][] = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let id = 'shroud.solid';
+      if (mapped(x, y)) {
+        let m = 0;
+        bits.forEach(([ox, oy], b) => {
+          if (mapped(x + ox, y + oy)) m |= 1 << b;
+        });
+        const r = reduceBlob(m);
+        id = r === 255 ? 'shroud.clear' : `shroud.${r}`;
+      }
+      const sp = atlas.sprites[id];
+      if (!sp) throw new Error(`shroud ring needs missing sprite ${id}`);
+      blitAt(out, images.get(sp.sheet)!, sp, 0, x * 24, y * 24, scale);
+    }
+  }
+  return out;
+}
+
+/**
+ * Cursor review (card 605): frame 0 of every `cursor.*` sprite at 3x on
+ * grass in a grid, with its name and a red tick at the hotspot (the pivot).
+ */
+export function cursorSet(atlas: AtlasDoc, images: Map<string, SheetImage>, palette: Palette): Canvas | null {
+  const ids = Object.keys(atlas.sprites).filter((id) => id.startsWith('cursor.')).sort();
+  if (ids.length === 0) return null;
+  const cols = 8;
+  const scale = 3;
+  const cellW = 40 * scale;
+  const cellH = 36 * scale + LINE_H;
+  const rows = Math.ceil(ids.length / cols);
+  const grassRamp = palette.ramps.grass!;
+  const out = new Canvas(cols * cellW + MARGIN * 2, rows * cellH + MARGIN * 2, hexToRgb(palette.colors[grassRamp.start + 7]!));
+  ids.forEach((id, i) => {
+    const sp = atlas.sprites[id]!;
+    const x0 = MARGIN + (i % cols) * cellW;
+    const y0 = MARGIN + Math.floor(i / cols) * cellH;
+    const ox = Math.floor((40 - sp.canvas[0]) / 2);
+    const oy = Math.floor((34 - sp.canvas[1]) / 2);
+    out.rect(x0 + ox * scale - 1, y0 + oy * scale - 1, sp.canvas[0] * scale + 2, sp.canvas[1] * scale + 2, hexToRgb(palette.colors[grassRamp.start + 5]!));
+    out.rect(x0 + ox * scale, y0 + oy * scale, sp.canvas[0] * scale, sp.canvas[1] * scale, hexToRgb(palette.colors[grassRamp.start + 7]!));
+    const first = Object.keys(sp.anims)[0]!;
+    const sub = new Canvas(sp.canvas[0] * scale, sp.canvas[1] * scale, 0);
+    sub.data.fill(0);
+    blitAt(sub, images.get(sp.sheet)!, sp, resolveFrameIndex(sp, first, 0, 0), sp.pivot[0], sp.pivot[1], scale);
+    for (let y = 0; y < sub.h; y++) {
+      for (let x = 0; x < sub.w; x++) {
+        const k = (y * sub.w + x) * 4;
+        if (sub.data[k + 3] === 0) continue;
+        out.set(x0 + ox * scale + x, y0 + oy * scale + y, (sub.data[k]! << 16) | (sub.data[k + 1]! << 8) | sub.data[k + 2]!);
+      }
+    }
+    const hx = x0 + (ox + sp.pivot[0]) * scale + 1;
+    const hy = y0 + (oy + sp.pivot[1]) * scale + 1;
+    out.rect(hx - 4, hy, 3, 1, 0xff2020);
+    out.rect(hx + 2, hy, 3, 1, 0xff2020);
+    out.rect(hx, hy - 4, 1, 3, 0xff2020);
+    out.rect(hx, hy + 2, 1, 3, 0xff2020);
+    out.text(x0, y0 + 34 * scale + 2, id.slice('cursor.'.length), LABEL_COLOR);
+  });
+  return out;
 }
 
 export function writePreviews(dir: string = ASSETS_DIR, outDir: string = PREVIEW_DIR): string[] {
@@ -279,14 +382,18 @@ export function writePreviews(dir: string = ASSETS_DIR, outDir: string = PREVIEW
   mkdirSync(outDir, { recursive: true });
   for (const f of readdirSync(outDir)) if (f.endsWith('.png')) rmSync(join(outDir, f));
   const written: string[] = [];
-  for (const id of previewIds(atlas)) {
-    const c = renderPreview(atlas, images, id, palette);
+  const save = (name: string, c: Canvas): void => {
     const png = new PNG({ width: c.w, height: c.h });
     png.data = Buffer.from(c.data);
-    const file = join(outDir, `${id}.png`);
+    const file = join(outDir, `${name}.png`);
     writeFileSync(file, PNG.sync.write(png));
     written.push(file);
-  }
+  };
+  for (const id of previewIds(atlas)) save(id, renderPreview(atlas, images, id, palette));
+  const ring = shroudRing(atlas, images, palette);
+  if (ring) save('shroud.ring', ring);
+  const cursors = cursorSet(atlas, images, palette);
+  if (cursors) save('cursor.set', cursors);
   return written;
 }
 

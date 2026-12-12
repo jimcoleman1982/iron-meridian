@@ -26,6 +26,11 @@ import { modelSprites } from '../assets/src/models';
 import { infantrySpriteSources } from '../assets/src/models/infantry';
 import { tileSprites } from '../assets/src/tiles';
 import { arrowSprite } from '../assets/src/test/arrow';
+import { fxSprites } from '../assets/src/effects/fx';
+import { projectileSprites } from '../assets/src/effects/projectiles';
+import { shroudSprites } from '../assets/src/effects/shroud';
+import { cursorSprites } from '../assets/src/ui/cursors';
+import { hudSprites } from '../assets/src/ui/hud';
 import {
   AtlasSchema,
   MAX_SHEET,
@@ -346,9 +351,18 @@ export function writePack(result: PackResult, palette: Palette, outDir: string =
   return written;
 }
 
-/** Every sprite the game ships: the pipeline test arrow, the rendered models (card 602), the terrain tiles (card 603) and the infantry (card 604). */
+/**
+ * Every sprite the game ships: the pipeline test arrow, the rendered models
+ * (card 602), the terrain tiles (card 603), the infantry (card 604), and the
+ * effects, projectiles, shroud edges, cursors and HUD pieces (card 605).
+ */
 export function allSprites(): SpriteSource[] {
-  return [arrowSprite(), ...modelSprites(), ...tileSprites(), ...infantrySpriteSources()];
+  return [arrowSprite(), ...modelSprites(), ...tileSprites(), ...infantrySpriteSources(), ...card605Sprites()];
+}
+
+/** The card 605 sprites alone, each group on sheets of its own (fx, proj, shroud, cursors, hud). */
+export function card605Sprites(): SpriteSource[] {
+  return [...fxSprites(), ...projectileSprites(), ...shroudSprites(), ...cursorSprites(), ...hudSprites()];
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
