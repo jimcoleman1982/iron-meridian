@@ -179,3 +179,44 @@ Assets only; nothing draws them yet (card 607 wires them in). Generators: `tools
 
 - Lookups: `fx.<name>`, `proj.<projectile id>` (fallbacks in `PROJECTILE_FALLBACKS`: invisible, flak, dog_leap), `shroud.<mask>`, `cursor.<name>`, `ui.<name>`. Specs to import: `FX_SPECS`, `EXPLOSION_SIZES`, `CURSOR_SPECS` (rate, hotspot), `BRACKET_LEGS`.
 - Directional sprites: `facingIndex(f, 32)` for projectiles, `facingIndex(f, 8)` for muzzle flashes.
+
+## Card 606: UI chrome, bitmap fonts, emblems, screens and cameos (2026-12-12)
+
+Assets only; nothing draws them yet (cards 406 and 607). Definitions: `assets/src/ui/{chrome,font,emblems,cameos}.ts`. Machinery: `tools/font.ts` (TTF to glyph bitmaps, opentype.js 2.0.2 for parsing, our own pixel-center rasterizer), `tools/cameos.ts` (cameo renderer and the review composites). Registered through `card606Sprites()` in `allSprites()`. Five new sheets: `chrome0`, `font0`, `emblems0`, `screens0`, `cameos0` (remap). Every earlier sheet is byte-identical (tested).
+
+Review composites (`npx tsx tools/cameos.ts`, last step of `npm run atlas`): `build/preview/sidebar.<faction>.png` (the whole 160 x 400 sidebar assembled at 3x with cameos, clock, hold, ready and dark overlays, power bar and LED credits), `controls.<faction>.png` (menu 9-slice, buttons in three states, slider, checkboxes, dropdowns, radar doors), `cameos.<faction>.png`, `emblems.png` (3x), `text.png` (text set from the glyph sprites through the atlas convention), `screens.png` (title plate and both loading backdrops).
+
+### Rules the art follows
+
+- Skins: Concord is mottled concrete with a light top-left bevel, off-white and brass inlay lines and brass corner brackets. Directorate is 4 px ribbed rust with rivets, ochre trim and ochre-and-black hazard bands. Pieces have the same sizes in both skins.
+- Layout follows research/06 section 2.1; `SIDEBAR_LAYOUT` in chrome.ts holds every position. Radar frame 160 x 138 at (480, 16) with the 146 x 130 window at (487, 20). Button row 154..180: repair, sell, map at x 497, 545, 593 (46 x 22, icons: wrench, dollar, globe). Strip 180..372 with columns at 496 and 566. Arrows at y 374, 32 x 24. Power bar x 480..495 from y 180 down.
+- The clock wipe, hold, ready and dark overlays shade by a pure black checkerboard (the palette has no alpha), so they work over any cameo.
+- Glyph metrics ride in the atlas fields because the schema allows no extra fields: advance = `canvas[0]`, line height = `canvas[1]`, baseline = `pivot[1]`, bearing = frame `ox`. No sidecar file, so the content-hash manifest needed no change. m5x7: line 11, baseline 8. Heading: line 9, baseline 8, advance 8.
+- Cameos are re-rendered from the models with the card 602 rasterizer, not scaled sprites: turned to the south-west facing, tilted 0.55 rad (0.5 for structures) so the roof tips away and the sides show, scaled to fit (up to 2.6x for small units, below 1x for large structures), shadow cast on the backdrop. Infantry use the stand frame at the south-west facing, pixel doubled. Fakes carry a "FAKE" mark; walls show an L-shaped run.
+
+### What was reviewed and what changed
+
+| Reviewed | Finding | Change |
+|---|---|---|
+| Cameo strips, first pass | The tilt had the wrong sign: everything showed more roof than in game, vehicles were flat slabs on the diagonal. | Tilt reversed. Vehicles, ships and aircraft now read in three-quarter view, structures show two walls. |
+| Cameo strips, second pass | Small units (scout car, gap generator) filled a third of the box. Directorate units, red in their ramp, sank into a red backdrop. | Unit scale cap raised from 2 to 2.6; both backdrops darkened, the Directorate one starts from near-black. |
+| Emblems at 3x | Concord star, dot ring and shield read at every size; top dots touched the rim. The Directorate bolt with a brace read as a letter A. | Star and ring moved down. Bolt redrawn as strokes that fork into two splayed legs with feet (a pylon), with a dark keyline so it separates from the gear. |
+| Sidebar composites | Both skins read as one machine each. Disabled icons in mid grey vanished on the grey disabled plate. | Disabled icons and arrows drawn in the dark UI grey. |
+| Loading backdrop | Medium grey and blotchy, not dark concrete. | Darker steps, larger softer mottling, black pour seams with tie holes. |
+| Text sample | Every ASCII glyph of both fonts sets correctly through the atlas convention; the LED digits read, unlit segments show as dark ghosts. | None. |
+
+### Weakest, for a later pass
+
+1. The 16 px Directorate emblem is a yellow mark in a gear; the forked base is lost at that size.
+2. Helicopter rotor discs are a dither halo at 2.6x, busier than in game.
+3. Large structures render below 1x, so their roof detail is thin, and simple shapes like the silo look plain.
+4. The radar door transition is 4 frames, much shorter than the research's 41-frame activation.
+5. LED ghost segments make a blank digit read as a dark "8" (deliberate, like a real readout).
+
+### For the runtime (cards 406 and 607)
+
+- Chrome: `ui.chrome.<concord|directorate>.<piece>` with state anims, `ui.chrome.shared.<piece>`; positions in `SIDEBAR_LAYOUT`. Repair and sell show `pressed` while their mode is on. Before radar comes online, draw `ui.emblem.<faction>.128` centered in the radar window, or `radar_static` when jammed; play `radar_doors` `on` then show the map.
+- Clock: `ui.chrome.shared.clock` anim `wipe`, step = production step 0..53; draw nothing when done.
+- Text: `font.m5x7.<codepoint>`, `font.heading.<codepoint>` (decimal code points), white, tint at draw time; unknown characters fall back to `63` ("?"). Credits: `font.led.<0..9|minus|dollar|blank>`, advance 7.
+- Cameos: `cameo.<faction>.<contentId>`; the `cameos0` sheet is remappable, so draw it through the player's ramp like unit sprites.
+- Screens: `ui.title` (320 x 64), `ui.loading` anims `concord` and `directorate`, fill `ui.chrome.shared.progress_fill` across `LOADING_BAR` (x 202, y 334, 236 x 6).

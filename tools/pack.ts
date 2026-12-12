@@ -31,6 +31,10 @@ import { projectileSprites } from '../assets/src/effects/projectiles';
 import { shroudSprites } from '../assets/src/effects/shroud';
 import { cursorSprites } from '../assets/src/ui/cursors';
 import { hudSprites } from '../assets/src/ui/hud';
+import { chromeSprites } from '../assets/src/ui/chrome';
+import { fontSprites } from '../assets/src/ui/font';
+import { emblemAndScreenSprites } from '../assets/src/ui/emblems';
+import { cameoSprites } from '../assets/src/ui/cameos';
 import {
   AtlasSchema,
   MAX_SHEET,
@@ -354,10 +358,16 @@ export function writePack(result: PackResult, palette: Palette, outDir: string =
 /**
  * Every sprite the game ships: the pipeline test arrow, the rendered models
  * (card 602), the terrain tiles (card 603), the infantry (card 604), and the
- * effects, projectiles, shroud edges, cursors and HUD pieces (card 605).
+ * effects, projectiles, shroud edges, cursors and HUD pieces (card 605),
+ * and the UI chrome, fonts, emblems, screens and cameos (card 606).
  */
 export function allSprites(): SpriteSource[] {
-  return [arrowSprite(), ...modelSprites(), ...tileSprites(), ...infantrySpriteSources(), ...card605Sprites()];
+  return [arrowSprite(), ...modelSprites(), ...tileSprites(), ...infantrySpriteSources(), ...card605Sprites(), ...card606Sprites()];
+}
+
+/** The card 606 sprites alone, on sheet groups of their own (chrome, font, emblems, screens, cameos). */
+export function card606Sprites(): SpriteSource[] {
+  return [...chromeSprites(), ...fontSprites(), ...emblemAndScreenSprites(), ...cameoSprites()];
 }
 
 /** The card 605 sprites alone, each group on sheets of its own (fx, proj, shroud, cursors, hud). */
