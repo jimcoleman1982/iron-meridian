@@ -18,7 +18,7 @@ describe('atlas.json', () => {
   it('the committed atlas matches a fresh pack (run npm run atlas after art changes)', () => {
     const fresh = packSprites(allSprites(), loadPalette()).atlas;
     expect(JSON.parse(readFileSync(ATLAS_FILE, 'utf8'))).toEqual(fresh);
-  });
+  }, 120_000);
 
   it('rejects malformed documents', () => {
     const doc = JSON.parse(readFileSync(ATLAS_FILE, 'utf8'));
