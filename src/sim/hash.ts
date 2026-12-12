@@ -6,24 +6,151 @@
  * field is a visible decision. Actors are visited in ascending id order and
  * the function refuses input that is out of order.
  *
- * Later cards extend ACTOR_HASH_FIELDS and HashableWorld as state grows.
+ * Registering new state (card 204): every WorldState field and every field
+ * of every actor component is listed in a coverage table below, typed so
+ * that adding a field to WorldState, Actor, Position, Health or Mobile fails
+ * the typecheck until it is listed here as hashed, derived or input.
+ * tests/sim/serialize.test.ts then changes each field listed as hashed in a
+ * live world and checks that the hash moves. A later card that adds state
+ * lists it here, adds it to `hashableActor` or `hashWorldState`, and
+ * regenerates the goldens (npm run golden:update) on purpose.
  */
 import { fnvBigInt, fnvBool, fnvInit, fnvInt, type Fnv } from '../core/hash';
 import type { RngState } from '../core/rng';
-import type { Actor, WorldState } from './types';
+import type { GameMap } from './map/types';
+import type { Actor, Health, Mobile, Position, WorldState } from './types';
+
+/**
+ * How the hash treats a field:
+ * - hashed: mixed into the hash,
+ * - derived: follows from hashed fields (or is the same fact in another
+ *   form), so hashing it adds nothing,
+ * - input: commands waiting for their tick and their sequence counter. A
+ *   replay feeds all its commands in up front while a live game feeds them
+ *   as they are given, so these differ between two runs that play out
+ *   identically; their effect is hashed once they apply.
+ * - static: fixed by the map file and the rules (both pinned by a save's or
+ *   replay's map id and rules hash), never changed by play,
+ * - component: an actor component or the map, covered field by field below.
+ */
+export type HashCoverage = 'hashed' | 'derived' | 'input' | 'static' | 'component';
+
+/** Every WorldState field. Adding one to WorldState fails the typecheck here until it is listed. */
+export const STATE_HASH_COVERAGE: { readonly [K in keyof WorldState]-?: HashCoverage } = {
+  version: 'derived',
+  tick: 'hashed',
+  rng: 'hashed',
+  map: 'component',
+  vehicleAt: 'hashed',
+  buildingAt: 'hashed',
+  infantrySpots: 'hashed',
+  overlay: 'hashed',
+  overlayType: 'hashed',
+  overlayLevel: 'hashed',
+  smudge: 'hashed',
+  smudgeLevel: 'hashed',
+  // Always false between ticks: zones are rebuilt at the end of the tick that set it.
+  zonesDirty: 'derived',
+  pathQueue: 'hashed',
+  players: 'hashed',
+  actors: 'hashed',
+  nextId: 'hashed',
+  nextSeq: 'input',
+  pending: 'input',
+};
+
+/** Every GameMap field. A card that lets play change a static field must hash it and say so here. */
+export const MAP_HASH_COVERAGE: { readonly [K in keyof GameMap]-?: HashCoverage } = {
+  id: 'static',
+  name: 'static',
+  author: 'static',
+  description: 'static',
+  theater: 'static',
+  players: 'static',
+  seed: 'static',
+  rules: 'static',
+  w: 'static',
+  h: 'static',
+  bounds: 'static',
+  baseLand: 'hashed',
+  land: 'hashed',
+  resType: 'hashed',
+  resStage: 'hashed',
+  objectAt: 'hashed',
+  bridgeAt: 'static',
+  speed: 'static',
+  buildable: 'static',
+  crushable: 'derived',
+  objects: 'static',
+  // Each bridge's hp is hashed; the rest of a bridge is static.
+  bridges: 'hashed',
+  starts: 'static',
+  waypoints: 'static',
+  ai: 'static',
+  zones: 'derived',
+};
+
+/**
+ * Every actor field and every field of every component. Adding a field to
+ * Actor, Position, Health or Mobile fails the typecheck here until it is
+ * listed. Leaf fields marked hashed are checked by the serialize tests.
+ */
+export const ACTOR_HASH_COVERAGE: {
+  readonly actor: { readonly [K in keyof Actor]-?: HashCoverage };
+  readonly pos: { readonly [K in keyof Position]-?: HashCoverage };
+  readonly health: { readonly [K in keyof Health]-?: HashCoverage };
+  readonly mobile: { readonly [K in keyof Mobile]-?: HashCoverage };
+} = {
+  // defId names the same def as typeIndex.
+  actor: { id: 'hashed', defId: 'derived', typeIndex: 'hashed', owner: 'hashed', pos: 'component', facing: 'hashed', health: 'component', mobile: 'component' },
+  pos: { x: 'hashed', y: 'hashed', cell: 'hashed', spot: 'hashed' },
+  health: { hp: 'hashed', max: 'hashed' },
+  mobile: {
+    // The locomotor is fixed by the def (typeIndex) today; hashed anyway in case a later card changes it.
+    loco: 'hashed',
+    dest: 'hashed',
+    path: 'hashed',
+    pathPending: 'hashed',
+    partial: 'hashed',
+    blockedTicks: 'hashed',
+    repaths: 'hashed',
+    avoid: 'hashed',
+    nextCell: 'hashed',
+    nextSpot: 'hashed',
+    progress: 'hashed',
+    stepLength: 'hashed',
+    sub: 'hashed',
+  },
+};
 
 /** Actor fields mixed into the hash, in this order. */
-export const ACTOR_HASH_FIELDS = ['id', 'typeIndex', 'owner', 'x', 'y', 'spot', 'facing', 'hp'] as const;
+export const ACTOR_HASH_FIELDS = ['id', 'typeIndex', 'owner', 'x', 'y', 'cell', 'spot', 'facing', 'hp', 'maxHp'] as const;
 
 export type HashedActorField = (typeof ACTOR_HASH_FIELDS)[number];
 
 /** Movement fields mixed in, in this order, for actors that can move (cards 201 and 202). */
-export const MOVE_HASH_FIELDS = ['dest', 'nextCell', 'nextSpot', 'progress', 'sub', 'pathLength', 'pathPending', 'blockedTicks', 'repaths', 'avoid'] as const;
+export const MOVE_HASH_FIELDS = [
+  'loco',
+  'dest',
+  'nextCell',
+  'nextSpot',
+  'progress',
+  'stepLength',
+  'sub',
+  'pathLength',
+  'pathPending',
+  'partial',
+  'blockedTicks',
+  'repaths',
+  'avoid',
+] as const;
 export type HashedMoveField = (typeof MOVE_HASH_FIELDS)[number];
 
 export type HashableActor = Readonly<Record<HashedActorField, number>> & {
   /** Present for movers. */
   readonly move?: Readonly<Record<HashedMoveField, number>>;
+  /** A mover's remaining path cells, hashed after the move fields. */
+  readonly path?: readonly number[];
 };
 
 export interface HashablePlayer {
@@ -44,12 +171,17 @@ export interface HashableWorld {
   readonly ore: ArrayLike<number>;
   /**
    * Other per-cell gameplay layers, row-major, hashed in this order when
-   * present (card 202: land, overlay, overlayType, overlayLevel, smudge,
-   * smudgeLevel). Occupancy layers are left out: they follow from the actors.
+   * present (see hashWorldState for the list). The occupancy layers are
+   * included: they should follow from the actors, and hashing them makes a
+   * leaked or missing claim a visible desync instead of a silent one.
    */
   readonly layers?: readonly ArrayLike<number>[];
   /** Waiting path requests as (actor id, request tick) pairs, in queue order. */
   readonly pathQueue?: readonly { readonly id: number; readonly tick: number }[];
+  /** The next actor id to hand out. */
+  readonly nextId?: number;
+  /** Current hit points of each map bridge, in map order. */
+  readonly bridges?: readonly number[];
 }
 
 function assertAscending(kind: string, ids: readonly { id: number }[]): void {
@@ -82,6 +214,9 @@ export function hashWorld(w: HashableWorld): number {
     for (const field of ACTOR_HASH_FIELDS) h = fnvInt(h, a[field]);
     h = fnvBool(h, a.move !== undefined);
     if (a.move) for (const field of MOVE_HASH_FIELDS) h = fnvInt(h, a.move[field]);
+    const path = a.path ?? [];
+    h = fnvInt(h, path.length);
+    for (const c of path) h = fnvInt(h, c);
   }
 
   h = fnvInt(h, w.ore.length);
@@ -99,6 +234,10 @@ export function hashWorld(w: HashableWorld): number {
     h = fnvInt(h, r.id);
     h = fnvBigInt(h, r.tick);
   }
+  h = fnvBigInt(h, w.nextId ?? 0);
+  const bridges = w.bridges ?? [];
+  h = fnvInt(h, bridges.length);
+  for (const hp of bridges) h = fnvInt(h, hp);
 
   return h;
 }
@@ -112,24 +251,30 @@ export function hashableActor(a: Actor): HashableActor {
     owner: a.owner,
     x: a.pos?.x ?? 0,
     y: a.pos?.y ?? 0,
+    cell: a.pos?.cell ?? -1,
     // Infantry spot; -1 for vehicles and actors without a position.
     spot: a.pos?.spot ?? -1,
     facing: a.facing ?? 0,
     hp: a.health?.hp ?? 0,
+    maxHp: a.health?.max ?? 0,
     ...(m
       ? {
           move: {
+            loco: m.loco,
             dest: m.dest,
             nextCell: m.nextCell,
             nextSpot: m.nextSpot,
             progress: m.progress,
+            stepLength: m.stepLength,
             sub: m.sub,
             pathLength: m.path.length,
             pathPending: m.pathPending ? 1 : 0,
+            partial: m.partial ? 1 : 0,
             blockedTicks: m.blockedTicks,
             repaths: m.repaths,
             avoid: m.avoid,
           },
+          path: m.path,
         }
       : {}),
   };
@@ -137,16 +282,37 @@ export function hashableActor(a: Actor): HashableActor {
 
 /**
  * Hash of a live world state: tick, RNG, players and actors in id order,
- * the ore layer, the other gameplay cell layers and the path queue. Equal states give equal hashes on every machine.
+ * the ore layer, every other per-cell layer that is state (map land and its
+ * sources, overlays, smudges, the three occupancy layers), the path queue,
+ * the next id and the bridges. Equal states give equal hashes on every
+ * machine. Zones, crusher flags and the speed table are not hashed: they
+ * follow from the land and the rules. See STATE_HASH_COVERAGE.
  */
 export function hashWorldState(state: WorldState): number {
+  const map = state.map;
   return hashWorld({
     tick: state.tick,
     rng: state.rng,
     players: state.players,
     actors: state.actors.map(hashableActor),
-    ore: state.map.resStage,
-    layers: [state.map.land, state.overlay, state.overlayType, state.overlayLevel, state.smudge, state.smudgeLevel],
+    ore: map.resStage,
+    layers: [
+      map.land,
+      state.overlay,
+      state.overlayType,
+      state.overlayLevel,
+      state.smudge,
+      state.smudgeLevel,
+      // Card 204: the sources of land, and occupancy.
+      map.baseLand,
+      map.resType,
+      map.objectAt,
+      state.vehicleAt,
+      state.buildingAt,
+      state.infantrySpots,
+    ],
     pathQueue: state.pathQueue,
+    nextId: state.nextId,
+    bridges: map.bridges.map((b) => b.hp),
   });
 }

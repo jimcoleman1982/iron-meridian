@@ -25,6 +25,7 @@ import unitsJson from '../../content/units.json';
 import warheadsJson from '../../content/warheads.json';
 import weaponsJson from '../../content/weapons.json';
 import { cellsToLeptons, idiv, LEPTONS_PER_CELL } from '../../core/fixed';
+import { fnvInit, fnvString } from '../../core/hash';
 import { LOCO } from '../map/types';
 import type {
   FactionDef,
@@ -118,6 +119,30 @@ export interface Rules {
   readonly flags: RuleFlags;
   /** The validated rules.json, with sources and notes, for reviewers and the UI. */
   readonly raw: Readonly<RulesJson>;
+  /**
+   * Content hash: FNV-1a of the raw bundle as canonical JSON (card 204). Saves and
+   * replays carry it, and a save or replay made with other content is refused.
+   */
+  readonly hash: number;
+}
+
+/**
+ * JSON with object keys sorted at every level, so the same data gives the
+ * same text however it was loaded (static import or a file read).
+ */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value).filter(([, v]) => v !== undefined);
+    entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/** The content hash stored in `Rules.hash`, for a raw bundle: FNV-1a of its canonical JSON. */
+export function contentHash(raw: RawContent): number {
+  return fnvString(fnvInit(), canonicalJson(raw));
 }
 
 export class RulesLoadError extends Error {
@@ -145,6 +170,8 @@ function byId<T extends { id: string }>(list: readonly T[]): Record<string, T> {
 
 /** Validates a raw content bundle and builds frozen Rules. Throws RulesLoadError. */
 export function loadRules(raw: RawContent): Rules {
+  // Hashed before validation, so the hash is of the bundle exactly as given.
+  const hash = contentHash(raw);
   const result = validateContent(raw);
   if (!result.ok || !result.content) throw new RulesLoadError(result.errors);
   const c = result.content;
@@ -191,6 +218,7 @@ export function loadRules(raw: RawContent): Rules {
     constants: constants as RuleConstants,
     flags: flags as RuleFlags,
     raw: c.rules,
+    hash,
   };
   return deepFreeze(rules);
 }

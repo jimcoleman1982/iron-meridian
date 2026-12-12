@@ -1,70 +1,55 @@
 /**
- * Golden replays (card 203; card 204 builds the full replay harness). A
- * replay is a map, a seed, a rules hash and a command log; playing it back
- * headless must give the same world hash every `hashEvery` ticks as the
- * recorded run. The checked-in files live in tests/golden/ and are
- * regenerated on purpose with `npm run golden:update`.
+ * Golden replays (card 203, in the card 204 replay format). A replay is a
+ * map, a seed, a rules hash and a command log; playing it back headless
+ * must give the same world hash every `hashEvery` ticks as the recorded
+ * run. The format and the player are src/game/replay.ts; this file adds
+ * the disk access and the scenarios. The checked-in files live in
+ * tests/golden/ and are regenerated on purpose with `npm run golden:update`.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { fnvInit, fnvString } from '../../src/core/hash';
+import { playReplay as play, newSkirmishWorld, type Replay, type ReplayResult } from '../../src/game/replay';
 import { forceSpawnCommands } from '../../src/game/session';
 import type { CommandInput } from '../../src/sim/commands';
-import { hashWorldState } from '../../src/sim/hash';
 import { loadMap } from '../../src/sim/map/load';
 import type { GameMap } from '../../src/sim/map/types';
-import { BUNDLED_CONTENT, defaultRules } from '../../src/sim/rules/load';
+import { defaultRules } from '../../src/sim/rules/load';
 import { stepWorld } from '../../src/sim/tick';
-import { createWorld, type World } from '../../src/sim/world';
+import type { World } from '../../src/sim/world';
 import { OUT_DIR } from '../../tools/compile-map';
+
+export type { Replay };
 
 export const GOLDEN_DIR = fileURLToPath(new URL('../golden/', import.meta.url));
 export const GROUP_MOVE_FILE = `${GOLDEN_DIR}groupMove.replay.json`;
 
-export interface Replay {
-  /** What this replay exercises. */
-  description: string;
-  /** Map id, compiled from maps/<id>.map.txt. */
-  map: string;
-  seed: number;
-  /** FNV-1a of the bundled content, so a rules change shows up as such. */
-  rulesHash: number;
-  /** Ticks to run. */
-  ticks: number;
-  hashEvery: number;
-  commands: CommandInput[];
-  /** World hash after every `hashEvery`-th tick. */
-  hashes: number[];
+/** Hash of the content bundle the sim runs on (Rules.hash). */
+export function rulesHash(): number {
+  return defaultRules().hash;
 }
 
-/** Hash of the content bundle the sim runs on. */
-export function rulesHash(): number {
-  return fnvString(fnvInit(), JSON.stringify(BUNDLED_CONTENT));
+/** A compiled map's JSON, as the browser would fetch it. */
+export function compiledMapJson(id: string): unknown {
+  return JSON.parse(readFileSync(`${OUT_DIR}${id}.json`, 'utf8'));
 }
 
 export function loadCompiledMap(id: string): GameMap {
-  return loadMap(JSON.parse(readFileSync(`${OUT_DIR}${id}.json`, 'utf8')), defaultRules().terrain);
+  return loadMap(compiledMapJson(id), defaultRules().terrain);
 }
 
 /** A fresh world for a replay: one player per map start, factions alternating, as a skirmish sets up. */
 export function replayWorld(mapId: string, seed: number): World {
-  const rules = defaultRules();
-  const map = loadCompiledMap(mapId);
-  const factions = rules.factions.map((f) => f.id);
-  const players = map.starts.map((_, i) => ({ faction: factions[i % factions.length]!, credits: rules.flags.defaultCredits }));
-  return createWorld({ rules, map, seed, players });
+  return newSkirmishWorld(loadCompiledMap(mapId), defaultRules(), seed);
 }
 
-/** Plays a replay headless and returns the hash list (and the world at the end). */
-export function playReplay(replay: Pick<Replay, 'map' | 'seed' | 'ticks' | 'hashEvery' | 'commands'>): { hashes: number[]; world: World } {
-  const world = replayWorld(replay.map, replay.seed);
-  for (const c of replay.commands) world.enqueue(c);
-  const hashes: number[] = [];
-  for (let t = 1; t <= replay.ticks; t++) {
-    stepWorld(world);
-    if (t % replay.hashEvery === 0) hashes.push(hashWorldState(world.state));
-  }
-  return { hashes, world };
+/** Plays a replay headless with the bundled rules and its compiled map. */
+export function playReplay(replay: Replay, options: { stopAtDivergence?: boolean } = {}): ReplayResult {
+  return play(replay, compiledMapJson(replay.map), defaultRules(), options);
+}
+
+/** Loads a checked-in golden replay. */
+export function readGolden(file: string): Replay {
+  return JSON.parse(readFileSync(file, 'utf8')) as Replay;
 }
 
 /** Runs a world until every listed unit reports moveArrived; returns the tick it happened on. */
@@ -103,11 +88,15 @@ export function buildGroupMoveReplay(): Replay {
   const endTick = untilArrived(probe, ids, 5000);
   const ticks = Math.ceil((endTick + HASH_EVERY) / HASH_EVERY) * HASH_EVERY;
   const log = [...commands, east, back];
-  const replay = { map: MAP, seed: SEED, ticks, hashEvery: HASH_EVERY, commands: log };
-  return {
+  const replay: Replay = {
     description: '30 mixed units (10 medium tanks, 10 light tanks, 10 riflemen) group-moved across the dev map river and back',
-    ...replay,
+    map: MAP,
+    seed: SEED,
     rulesHash: rulesHash(),
-    hashes: playReplay(replay).hashes,
+    ticks,
+    hashEvery: HASH_EVERY,
+    commands: log,
+    hashes: [],
   };
+  return { ...replay, hashes: playReplay(replay).hashes };
 }

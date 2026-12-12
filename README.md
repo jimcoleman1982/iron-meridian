@@ -20,11 +20,15 @@ npm run golden:update  # regenerate the golden replays in tests/golden/ (see bel
 
 ## Golden replays
 
-`tests/golden/*.replay.json` are recorded games: a map, a seed, a rules hash, a command log and the world hash every 30 ticks. `npm test` plays each one back twice and fails if any hash differs, which catches any change to how the simulation turns out. When a change is meant to alter the outcome (new movement rules, new content numbers), run `npm run golden:update` and commit the new files together with the change that caused them. Never update a golden to make an unexplained failure go away.
+`tests/golden/*.replay.json` are recorded games in the replay format of `src/game/replay.ts`: a map, a seed, a rules hash, a command log and the world hash every 30 ticks. The F6 export uses the same format. `npm test` plays each one back twice and fails if any hash differs, which catches any change to how the simulation turns out. When a change is meant to alter the outcome (new movement rules, new content numbers), run `npm run golden:update` and commit the new files together with the change that caused them. Never update a golden to make an unexplained failure go away.
+
+## Saves and new state
+
+`src/sim/serialize.ts` saves the whole sim state as plain JSON (typed arrays run-length encoded) and refuses a save made with other content. `npm test` checks that a world saved at tick 500 and restored fresh ends on the same hash as one that never stopped. A card that adds state lists each new field in the coverage tables in `src/sim/hash.ts` and `src/sim/serialize.ts` (the typecheck fails until it does), hashes it, and regenerates the goldens on purpose.
 
 ## Controls (so far)
 
-Left click selects an own unit, Shift + left click toggles one, a left drag boxes a group, left click on the ground moves the selection, right click clears it. Ctrl + 0..9 assigns a control group, 0..9 selects it, Alt + 0..9 (or pressing the digit twice quickly) centers the view on it. Edge or arrow keys scroll, F3 shows the debug readout, F4 the path and zone overlay.
+Left click selects an own unit, Shift + left click toggles one, a left drag boxes a group, left click on the ground moves the selection, right click clears it. Ctrl + 0..9 assigns a control group, 0..9 selects it, Alt + 0..9 (or pressing the digit twice quickly) centers the view on it. Edge or arrow keys scroll, F3 shows the debug readout, F4 the path and zone overlay. F5 quick saves (in the browser's IndexedDB), F9 quick loads, F6 downloads a replay of the game so far, which plays back headless with `playReplay` in `src/game/replay.ts` (send it with a bug report).
 
 ## License
 

@@ -8,7 +8,7 @@
  */
 import type { PlayerId } from '../core/ids';
 import { FACING_EAST } from '../core/fixed';
-import type { Command } from '../sim/commands';
+import type { Command, CommandInput } from '../sim/commands';
 import { SimEventBus } from '../sim/events';
 import { INFANTRY_SPOTS } from '../sim/map/cells';
 import { zoneOf } from '../sim/map/zones';
@@ -17,8 +17,9 @@ import { loadMap } from '../sim/map/load';
 import type { GameMap } from '../sim/map/types';
 import { defaultRules, type Rules } from '../sim/rules/load';
 import { stepWorld } from '../sim/tick';
-import { createWorld, type World } from '../sim/world';
+import type { World } from '../sim/world';
 import { resolveMapUrl } from './assetUrls';
+import { newSkirmishWorld, ReplayRecorder, type Replay } from './replay';
 
 export const DEFAULT_MAP_ID = 'dev-flat';
 const MAP_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -58,24 +59,60 @@ export const DEFAULT_SEED = 0x1996;
 
 /**
  * A running game: the world, the event bus the UI, audio and AI listen on,
- * and the local player's way to give orders.
+ * the local player's way to give orders, and the replay recorder that logs
+ * every command and a world hash every 30 ticks (card 204). Loading a save
+ * swaps in a new world and recorder (`replace`).
  */
 export class Game {
   readonly bus = new SimEventBus();
+  private current: World;
+  private rec: ReplayRecorder;
 
   constructor(
-    readonly world: World,
+    world: World,
     readonly localPlayer: PlayerId = 0,
-  ) {}
+    recorder?: ReplayRecorder,
+  ) {
+    this.current = world;
+    this.rec = recorder ?? new ReplayRecorder(world.state.map.id, 0, world.rules.hash);
+  }
+
+  get world(): World {
+    return this.current;
+  }
+
+  get recorder(): ReplayRecorder {
+    return this.rec;
+  }
+
+  /** Queues a command for its tick and records it for the replay. Returns false when the tick has passed. */
+  enqueue(input: CommandInput): boolean {
+    const ok = this.current.enqueue(input);
+    if (ok) this.rec.record(input);
+    return ok;
+  }
 
   /** Queues a command from the local player for the next tick it can apply on. */
   issue(cmd: Command): void {
-    this.world.enqueue({ tick: this.world.state.tick + INPUT_DELAY_TICKS, player: this.localPlayer, cmd });
+    this.enqueue({ tick: this.current.state.tick + INPUT_DELAY_TICKS, player: this.localPlayer, cmd });
   }
 
   /** Runs one tick and publishes its events. */
   step(): void {
-    this.bus.publish(stepWorld(this.world));
+    const events = stepWorld(this.current);
+    this.rec.afterTick(this.current.state);
+    this.bus.publish(events);
+  }
+
+  /** Replaces the world and its replay, after a load. */
+  replace(world: World, recorder: ReplayRecorder): void {
+    this.current = world;
+    this.rec = recorder;
+  }
+
+  /** The replay from tick 0 to now, for export (F6). */
+  exportReplay(description?: string): Replay {
+    return this.rec.snapshot(description);
   }
 }
 
@@ -124,16 +161,11 @@ export function forceSpawnCommands(world: World, owner: PlayerId, center: number
  * east). Card 203 setup: player 0 gets the test force around its start.
  */
 export function createGame(map: GameMap, rules: Rules = defaultRules(), seed = DEFAULT_SEED): Game {
-  const factions = rules.factions.map((f) => f.id);
-  const players = map.starts.map((_, i) => ({
-    faction: factions[i % factions.length] ?? 'concord',
-    credits: rules.flags.defaultCredits,
-  }));
-  if (players.length === 0) players.push({ faction: factions[0] ?? 'concord', credits: rules.flags.defaultCredits });
-  const world = createWorld({ rules, map, seed, players });
+  const world = newSkirmishWorld(map, rules, seed);
+  const game = new Game(world, 0, new ReplayRecorder(map.id, seed, rules.hash));
   const start = map.starts[0];
-  if (start) for (const cmd of forceSpawnCommands(world, 0, start.cell)) world.enqueue({ tick: 0, player: 0, cmd });
-  return new Game(world, 0);
+  if (start) for (const cmd of forceSpawnCommands(world, 0, start.cell)) game.enqueue({ tick: 0, player: 0, cmd });
+  return game;
 }
 
 export interface Session {

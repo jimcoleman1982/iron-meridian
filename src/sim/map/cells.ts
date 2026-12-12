@@ -129,6 +129,18 @@ export function initCellLayers(state: WorldState, rules: Rules): void {
       if (map.objectAt[c] === index) map.objectAt[c] = -1;
     }
   });
+  rebuildDerivedLayers(state, rules);
+}
+
+/**
+ * Recomputes everything on the map that follows from saved state: the
+ * effective land of every cell (base land, resources, walls), the crusher
+ * flags and the zones. Used for a new world and after loading a save
+ * (src/sim/serialize.ts), which stores only the sources.
+ */
+export function rebuildDerivedLayers(state: WorldState, rules: Rules): void {
+  const map = state.map;
+  const n = map.w * map.h;
   for (let c = 0; c < n; c++) {
     map.land[c] = landOf(map, state, c);
     map.crushable[c] = crushableAt(state, rules, c);

@@ -14,8 +14,8 @@ function sampleWorld(): HashableWorld {
       { id: 2, credits: 9500, ore: 0 },
     ],
     actors: [
-      { id: 1, typeIndex: 0, owner: 1, x: 2688, y: 2688, spot: 0, facing: 64, hp: 50 },
-      { id: 4, typeIndex: 1, owner: 2, x: 5000, y: 1200, spot: -1, facing: 200, hp: 300 },
+      { id: 1, typeIndex: 0, owner: 1, x: 2688, y: 2688, cell: 110, spot: 0, facing: 64, hp: 50, maxHp: 50 },
+      { id: 4, typeIndex: 1, owner: 2, x: 5000, y: 1200, cell: 260, spot: -1, facing: 200, hp: 300, maxHp: 400 },
     ],
     ore: Uint8Array.from([0, 0, 3, 11, 0, 7]),
   };
@@ -49,6 +49,11 @@ describe('hashWorld', () => {
       (w) => ({ ...w, actors: [{ ...w.actors[0]!, hp: 49 }, w.actors[1]!] }),
       (w) => ({ ...w, actors: [{ ...w.actors[0]!, facing: 65 }, w.actors[1]!] }),
       (w) => ({ ...w, actors: [{ ...w.actors[0]!, spot: 3 }, w.actors[1]!] }),
+      (w) => ({ ...w, actors: [{ ...w.actors[0]!, cell: 111 }, w.actors[1]!] }),
+      (w) => ({ ...w, actors: [{ ...w.actors[0]!, maxHp: 51 }, w.actors[1]!] }),
+      (w) => ({ ...w, actors: [w.actors[0]!, { ...w.actors[1]!, path: [5] }] }),
+      (w) => ({ ...w, nextId: 9 }),
+      (w) => ({ ...w, bridges: [1000] }),
       (w) => ({ ...w, ore: Uint8Array.from([0, 0, 3, 11, 0, 8]) }),
       (w) => ({ ...w, layers: [Uint8Array.from([0, 0, 0, 0, 0, 0])] }),
       (w) => ({ ...w, pathQueue: [{ id: 1, tick: 3 }] }),
