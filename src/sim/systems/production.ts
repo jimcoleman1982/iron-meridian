@@ -48,9 +48,9 @@
  * losing the last war factory cancels the tank. The options the player has
  * are compared with last tick's and newOptions and optionsLost fire.
  *
- * Money. Card 404 adds the capped ore pool and spends it first; every
- * charge and refund here goes through availableFunds, spendFunds and
- * refundFunds so that card only changes those three.
+ * Money. Every charge and refund goes through availableFunds, spendFunds
+ * and refundFunds: card 404's two pools, stored ore spent first, refunds
+ * into credits.
  *
  * The producing flag (StructureState.producing, card 402) is set each tick
  * on the factory that will deliver each building item and cleared on all
@@ -64,6 +64,7 @@ import { MISSION, PRODUCTION_CATEGORIES } from '../rules/schema';
 import type { Actor, PlayerState, ProductionItem, ProductionQueue, WorldState } from '../types';
 import type { World } from '../world';
 import { getActor } from '../world';
+import { startHarvest } from './harvest';
 import { setMission } from './missions';
 import { orderMove } from './movement';
 import { lowPowerBuildTicks } from './power';
@@ -94,16 +95,18 @@ export function emptyPrimaries(): number[] {
   return PRODUCTION_CATEGORIES.map(() => NO_ACTOR);
 }
 
-// ---- Money (card 404 adds the ore pool here) ----
+// ---- Money: the two pools (card 404, research/01 section 1.6) ----
 
-/** Money the player can spend now. Card 404: credits plus stored ore. */
+/** Money the player can spend now: credits plus stored ore. */
 export function availableFunds(p: PlayerState): number {
-  return p.credits;
+  return p.credits + p.ore;
 }
 
-/** Spends money the player has (check availableFunds first). Card 404: stored ore first, then credits. */
+/** Spends money the player has (check availableFunds first): stored ore first, then credits. */
 export function spendFunds(p: PlayerState, amount: number): void {
-  p.credits -= amount;
+  const fromOre = amount < p.ore ? amount : p.ore;
+  p.ore -= fromOre;
+  p.credits -= amount - fromOre;
 }
 
 /** Gives money back (a cancel). Refunds always go to credits, the uncapped pool (research/01 section 2.1). */
@@ -403,7 +406,9 @@ function deliverUnit(world: World, p: PlayerState, category: ProductionCategory,
       const clear = clearCell(world, item.defId, p.id, factory, exit);
       const unit = spawnUnit(world, item.defId, p.id, exit, { facing: stepFacing(clear.dx, clear.dy), mission: MISSION.guard, home: clear.cell >= 0 ? clear.cell : exit });
       if (!unit) continue;
-      if (clear.cell >= 0 && unit.mobile) {
+      // Card 404: a new harvester goes straight to work.
+      if (unit.harvester) startHarvest(world, unit);
+      else if (clear.cell >= 0 && unit.mobile) {
         setMission(unit, MISSION.move);
         orderMove(world, unit, clear.cell);
       }

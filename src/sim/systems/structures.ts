@@ -42,6 +42,7 @@ import type { Actor, StructureState, WorldState } from '../types';
 import type { World } from '../world';
 import { addActor, getActor } from '../world';
 import { releaseOccupancy } from './damage';
+import { deliverFreeHarvester } from './harvest';
 import { consumeReadyStructure, structureReadyInSlot } from './production';
 
 /**
@@ -379,7 +380,10 @@ export function spawnStructure(world: World, defId: string, owner: PlayerId, ori
   return createStructure(world, def, owner, origin, STRUCTURE_STATE.idle);
 }
 
-/** One tick of a structure: the build-up runs out into idle. Selling is card 405. */
+/**
+ * One tick of a structure: the build-up runs out into idle, and a
+ * refinery then delivers its free harvester (card 404). Selling is card 405.
+ */
 export function updateStructure(world: World, a: Actor): void {
   const s = a.structure;
   if (!s || s.state !== STRUCTURE_STATE.building) return;
@@ -387,6 +391,7 @@ export function updateStructure(world: World, a: Actor): void {
   if (s.progress >= buildupTicks(world.rules)) {
     s.state = STRUCTURE_STATE.idle;
     s.progress = 0;
+    deliverFreeHarvester(world, a);
   }
 }
 

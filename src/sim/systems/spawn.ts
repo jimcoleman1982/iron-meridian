@@ -12,6 +12,7 @@ import { bucketAdd } from '../spatial';
 import type { Actor } from '../types';
 import type { World } from '../world';
 import { addActor, getActor } from '../world';
+import { newHarvester } from './harvest';
 import { newMission } from './missions';
 import { newWeapon } from './weapons';
 
@@ -85,6 +86,8 @@ export function spawnUnit(world: World, defId: string, owner: PlayerId, cell: nu
   if (weapon) actor.weapon = weapon;
   actor.mission = newMission(opts.mission, opts.home);
   if (infantry) actor.infantry = { fear: 0, prone: false };
+  // Card 404: harvesters carry their load and harvest state.
+  if (def.special?.harvester) actor.harvester = newHarvester();
   if (def.maxSpeed > 0) {
     actor.mobile = {
       loco: def.loco,

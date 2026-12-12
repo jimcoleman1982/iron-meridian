@@ -183,19 +183,33 @@ export function flushMapChanges(state: WorldState): void {
   state.zonesDirty = false;
 }
 
+/** True when some locomotor can cross one land code and not the other. */
+function passabilityDiffers(map: GameMap, a: number, b: number): boolean {
+  for (let l = 0; l < LOCO_COUNT; l++) {
+    if ((map.speed[a * LOCO_COUNT + l] ?? 0) > 0 !== (map.speed[b * LOCO_COUNT + l] ?? 0) > 0) return true;
+  }
+  return false;
+}
+
 /**
  * The one writer for resources (card 404 harvests and grows ore through
- * it): sets type and stage in the map's resource layer, keeps the overlay
- * code in step, and marks the cell changed (ore land moves slower than
- * clear). A wall cell keeps its wall.
+ * it): sets type and stage in the map's resource layer and keeps the
+ * overlay code in step. A wall cell keeps its wall. When the type changes
+ * the cell's land is recomputed (ore land moves slower than clear); the
+ * zones are rebuilt only if that changes whether some locomotor can cross
+ * the cell, so a scoop or a growth step costs no zone rebuild.
  */
 export function setResource(state: WorldState, rules: Rules, cell: number, type: number, stage: number): void {
   const map = state.map;
+  const before = map.resType[cell];
   map.resType[cell] = type;
   map.resStage[cell] = type === RES.none ? 0 : stage;
   if (state.overlay[cell] !== OVERLAY.wall && state.overlay[cell] !== OVERLAY.crate) {
     state.overlay[cell] = type === RES.ore ? OVERLAY.ore : type === RES.gems ? OVERLAY.gems : OVERLAY.none;
   }
-  const x = cell % map.w;
-  markCellChanged(state, rules, x, (cell - x) / map.w);
+  if (before === type) return;
+  const oldLand = map.land[cell]!;
+  map.land[cell] = landOf(map, state, cell);
+  map.crushable[cell] = crushableAt(state, rules, cell);
+  if (passabilityDiffers(map, oldLand, map.land[cell]!)) state.zonesDirty = true;
 }

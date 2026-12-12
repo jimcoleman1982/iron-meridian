@@ -21,8 +21,9 @@
  *   until given another order), then guards: at its old guard point when
  *   it was pulled off one by retaliation, else where it stands.
  * - Sticky: never moves; fires at what comes within weapon range.
- * - Enter, Unload and Harvest are stubs for cards 902, 1001 and 404; Sleep
- *   does nothing at all.
+ * - Harvest (card 404): the harvester state machine in harvest.ts.
+ * - Enter and Unload are stubs for cards 902 and 1001; Sleep does nothing
+ *   at all.
  *
  * Target choice (best target) is in targeting.ts.
  *
@@ -46,6 +47,7 @@ import type { Actor, Mission } from '../types';
 import type { World } from '../world';
 import { getActor } from '../world';
 import { armorOf } from './damage';
+import { updateHarvest } from './harvest';
 import { canEnter, haltMove, orderMove } from './movement';
 import { canAutoTarget, canTargetActor, isAlly, longestRange, scanMap, scanNearby, targetValue } from './targeting';
 import { canHitLayer, chooseWeapon, clearTarget, targetLayer } from './weapons';
@@ -250,6 +252,8 @@ export function onDamaged(world: World, v: Actor, sourceId: ActorId | null): voi
   const state = world.state;
   const src = sourceId === null || sourceId === NO_ACTOR ? undefined : getActor(state, sourceId);
   const source = src && !src.dead && src.pos && !src.projectile ? src : undefined;
+  // Card 404: a harvester never flees by itself; the AI hears about it.
+  if (v.harvester) world.events.push({ kind: 'harvesterAttacked', tick: state.tick, id: v.id, owner: v.owner, attacker: source?.id ?? NO_ACTOR });
   if (v.infantry) frighten(world, v, source !== undefined);
   const m = v.mission;
   if (!m || !v.pos) return;
@@ -389,8 +393,11 @@ export function updateMission(world: World, a: Actor): void {
     case MISSION.unload:
       setMission(a, MISSION.guard, standCell(a));
       return;
+    case MISSION.harvest:
+      updateHarvest(world, a);
+      return;
     default:
-      // Sleep and Harvest (card 404) do nothing here.
+      // Sleep does nothing.
       return;
   }
 }

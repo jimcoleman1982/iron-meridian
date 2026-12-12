@@ -193,6 +193,7 @@ describe('hash coverage', () => {
       else if (key === 'players') s.players[0]!.credits += 1;
       else if (key === 'actors') s.actors.pop();
       else if (key === 'pathQueue') s.pathQueue.push({ id: 1, tick: s.tick });
+      else if (key === 'oreScan') s.oreScan.phase += 1;
       else bump(s as unknown as Record<string, unknown>, key);
       expect(hashWorldState(s), key).not.toBe(baseHash);
     }
@@ -249,7 +250,7 @@ describe('hash coverage', () => {
     }
   }
 
-  it('every hashed actor and component field, on a moving tank and rifleman, in a fight and on a structure', () => {
+  it('every hashed actor and component field, on a moving tank and rifleman, in a fight, on a structure and a harvester', () => {
     const s0 = fresh();
     const tank = s0.actors.findIndex((a) => a.pos?.spot === undefined && (a.mobile?.path.length ?? 0) > 0);
     const rifle = s0.actors.findIndex((a) => a.pos?.spot !== undefined && (a.mobile?.path.length ?? 0) > 0);
@@ -283,6 +284,14 @@ describe('hash coverage', () => {
     expect(plant).toBeGreaterThanOrEqual(0);
     const plantText = JSON.stringify(serialize(base401.state, rules));
     coverActors(() => deserialize(JSON.parse(plantText), rules), [plant], covered, wanted);
+    // Card 404: a harvester.
+    const base404 = replayWorld(golden.map, golden.seed);
+    base404.enqueue({ tick: 0, player: 0, cmd: { t: 'spawn', def: 'harvester', owner: 0, cell: 13 * w + 18 } });
+    stepWorld(base404);
+    const harv = base404.state.actors.findIndex((a) => a.harvester !== undefined);
+    expect(harv).toBeGreaterThanOrEqual(0);
+    const harvText = JSON.stringify(serialize(base404.state, rules));
+    coverActors(() => deserialize(JSON.parse(harvText), rules), [harv], covered, wanted);
     expect([...covered].sort()).toEqual([...wanted].sort());
   });
 });

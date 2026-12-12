@@ -13,6 +13,7 @@ import type { World } from '../world';
 import { DAMAGE_OVERRIDES, MISSION } from '../rules/schema';
 import { getActor } from '../world';
 import { applyDamage } from './damage';
+import { harvestCommand } from './harvest';
 import { cancelBuildCommand, holdBuildCommand, queueBuildCommand, setPrimaryCommand } from './production';
 import { assignAttack, scatterUnit, setMission, standUp } from './missions';
 import { haltMove, isInfantry, orderMove } from './movement';
@@ -249,6 +250,9 @@ export function executeCommand(world: World, sc: ScheduledCommand): void {
       break;
     case 'setPrimary':
       setPrimaryCommand(world, sc.player, cmd);
+      break;
+    case 'harvest':
+      harvestCommand(world, sc.player, cmd);
       break;
   }
 }

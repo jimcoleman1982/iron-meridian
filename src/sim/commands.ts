@@ -12,7 +12,8 @@ import type { DamageOverride } from './rules/schema';
 
 /**
  * Missions a command may set directly (card 303). Move and Attack come with
- * their own commands; Enter, Unload and Harvest with the cards that use them.
+ * their own commands, Harvest with the harvest command (card 404); Enter and
+ * Unload with the cards that use them.
  */
 export const ORDERABLE_MISSIONS = ['guard', 'areaGuard', 'hunt', 'sticky', 'sleep'] as const;
 export type OrderableMission = (typeof ORDERABLE_MISSIONS)[number];
@@ -72,6 +73,13 @@ export type Command =
   | { t: 'cancelBuild'; category: string; now?: boolean }
   /** Makes a finished factory the primary one of its category: produced units leave from it (double click, card 403). */
   | { t: 'setPrimary'; id: ActorId }
+  /**
+   * Harvest (card 404): each listed own harvester goes on the Harvest
+   * mission, to `cell` when it holds ore or gems, else seeking the nearest.
+   * What a left click on ore with harvesters selected sends; a right click
+   * on ore is never an order (right click only cancels).
+   */
+  | { t: 'harvest'; ids: ActorId[]; cell?: number }
   /** Deploy (D key, or a click on the selected MCV itself, card 401): the MCV becomes its construction yard. */
   | { t: 'deploy'; id: ActorId }
   /** Stop (S key, card 303): drop the target and the move, guard where each unit stands. */

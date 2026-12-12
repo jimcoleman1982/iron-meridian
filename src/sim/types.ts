@@ -213,6 +213,53 @@ export interface StructureState {
   producing?: boolean;
 }
 
+/**
+ * A harvester's own state (card 404, src/sim/systems/harvest.ts). Only
+ * units whose def has `special.harvester` carry it. The Harvest mission
+ * drives it; the component keeps the load while the unit is on any other
+ * mission, so a harvester ordered away and back still carries what it had.
+ */
+export interface HarvesterState {
+  /** HARVEST_STATE code (harvest.ts): idle, seek, toOre, scoop, toRefinery, dock, dump. */
+  state: number;
+  /** Bales carried, ore and gems together (0 to the def's capacity). The HUD's load pips read it. */
+  cargo: number;
+  /** How many of the carried bales are gems (each pays gemValuePerBale instead of oreValuePerBale). */
+  gems: number;
+  /** Ticks into the current scoop, dump, retry wait or idle wait. */
+  timer: number;
+  /** Last cell scooped (the center of the near scan), -1 for none. */
+  field: number;
+  /** Ore cell being driven to, -1 for none. */
+  target: number;
+  /** Refinery being driven to or docked at, 0 (NO_ACTOR) for none. */
+  refinery: ActorId;
+}
+
+/**
+ * The incremental ore scan and the ore mine timers (card 404,
+ * src/sim/systems/ore.ts). Each tick scans a slice of cells so the whole
+ * map is scanned once every oreGrowthIntervalTicks; eligible cells are
+ * kept by reservoir sampling in two capped lists, which are grown and
+ * spread in one batch when the scan completes.
+ */
+export interface OreScanState {
+  /** Ticks into the current scan, 0 to oreGrowthIntervalTicks - 1. */
+  phase: number;
+  /** Next cell to scan. */
+  cursor: number;
+  /** Growth candidates (ore below its top stage), at most oreScanCandidates cells. */
+  growth: number[];
+  /** Eligible growth cells seen this scan (the reservoir count). */
+  growthSeen: number;
+  /** Spread candidates (ore at oreSpreadMinStage or more), at most oreScanCandidates cells. */
+  spread: number[];
+  /** Eligible spread cells seen this scan. */
+  spreadSeen: number;
+  /** Ticks until each ore mine force-spreads, one per oreMine map object in map object order. */
+  mineTimers: number[];
+}
+
 /** A queued path search (src/sim/path/pathQueue.ts). */
 export interface PathRequest {
   id: ActorId;
@@ -257,6 +304,8 @@ export interface Actor {
   dying?: Dying;
   /** Present only on structures (card 401). */
   structure?: StructureState;
+  /** Present only on harvesters (card 404). */
+  harvester?: HarvesterState;
 }
 
 /**
@@ -299,9 +348,18 @@ export interface PlayerState {
   id: PlayerId;
   /** Faction id from factions.json. */
   faction: string;
+  /** Uncapped money: starting cash, refunds, crates (research/01 section 1.6). */
   credits: number;
-  /** Stored ore, the capped money pool (card 404). */
+  /** Stored ore, the capped money pool (card 404): harvest income lands here and spending drains it first. */
   ore: number;
+  /**
+   * Card 404: storage the player has, the summed `storage` of its finished
+   * refineries and silos. Recomputed at the end of every tick (houses
+   * phase); stored ore above it is lost then (a storage building was destroyed).
+   */
+  oreCapacity: number;
+  /** Tick of the last silosNeeded event, -1 for never: the event fires at most once per silosNeededAlertTicks. */
+  silosAlertTick: number;
   /**
    * House damage bias in percent, 100 normal (research/02 section 3.4):
    * damage this player's units deal is multiplied by it. Country and
@@ -407,6 +465,8 @@ export interface WorldState {
   zonesDirty: boolean;
   /** Waiting path requests in service order (request tick, then actor id). */
   pathQueue: PathRequest[];
+  /** Ore growth and spread scan, and the ore mine timers (card 404). */
+  oreScan: OreScanState;
   /**
    * Spatial buckets (card 303, research/04 section 7): for each 8 x 8 cell
    * block, row-major, the ids of the units whose `pos.cell` lies in it, in

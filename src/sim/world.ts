@@ -8,6 +8,7 @@ import type { ActorId, PlayerId } from '../core/ids';
 import { NO_ACTOR } from '../core/ids';
 import { createCellLayers, initCellLayers } from './map/cells';
 import { createBuckets } from './spatial';
+import { newOreScan } from './systems/ore';
 import { emptyPrimaries, emptyProduction } from './systems/production';
 import { techLevelForSetting } from './systems/techTree';
 import type { GameMap } from './map/types';
@@ -56,7 +57,10 @@ export function createWorldState(setup: WorldSetup): WorldState {
     id,
     faction: p.faction,
     credits: p.credits,
+    // Card 404: no storage until a refinery or silo stands; updateStorage fills it in at the end of each tick.
     ore: 0,
+    oreCapacity: 0,
+    silosAlertTick: -1,
     firepowerPercent: 100,
     armorPercent: 100,
     ai: p.ai === true,
@@ -87,6 +91,7 @@ export function createWorldState(setup: WorldSetup): WorldState {
     ...createCellLayers(map.w * map.h),
     zonesDirty: false,
     pathQueue: [],
+    oreScan: newOreScan(map, setup.rules),
     buckets: createBuckets(map.w, map.h),
     players,
     actors: [],

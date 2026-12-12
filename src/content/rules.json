@@ -64,6 +64,37 @@
     "oreGrowthIntervalTicks": {"value": 1800, "source": "ra1-rules"},
     "refineryStorage": {"value": 2000, "source": "ra1-rules"},
     "siloStorage": {"value": 1500, "source": "ra1-rules"},
+    "oreScanCandidates": {
+      "value": 64,
+      "source": "ra1-code",
+      "note": "Card 404: the ore scan keeps at most this many growth candidates and this many spread candidates per full scan (reservoir sampling), so the cost stays flat on any map (research/01 section 1.4)"
+    },
+    "harvesterNearScanCells": {"value": 6, "source": "ra1-rules", "note": "OreNearScan: a harvester first looks for ore within this many cells of the last cell it scooped"},
+    "harvesterFarScanCells": {"value": 48, "source": "ra1-rules", "note": "OreFarScan: then within this many cells of where it stands"},
+    "harvesterIdleRetryTicks": {
+      "value": 225,
+      "source": "ours",
+      "note": "Card 404: an idle harvester (no reachable ore, or no refinery) looks again this often (15 s), so a long scan does not run every tick"
+    },
+    "harvesterRetryTicks": {
+      "value": 15,
+      "source": "ours",
+      "note": "Card 404: a harvester that stopped short of its ore cell or its dock (another unit in the way) waits this long before it asks again"
+    },
+    "refineryDockOffsetX": {
+      "value": 1,
+      "source": "ours",
+      "note": "Card 404: the refinery's dock cell, from the top-left of its footprint: the open middle cell of the bottom row. Harvesters dump there facing west, and the free harvester appears there"
+    },
+    "refineryDockOffsetY": {"value": 2, "source": "ours"},
+    "dockFacing": {"value": 192, "source": "ra1-code", "note": "A harvester turns to face west (192) at the refinery before it dumps"},
+    "silosNeededFreeBelow": {
+      "value": 300,
+      "source": "ra1-code",
+      "note": "The silosNeeded warning fires when free storage drops under this (with capacity over silosNeededMinCapacity), or when harvested ore is lost to full storage"
+    },
+    "silosNeededMinCapacity": {"value": 500, "source": "ra1-code"},
+    "silosNeededAlertTicks": {"value": 1800, "source": "ours", "note": "Card 404: silosNeeded fires at most once per 2 game minutes per player, like the advisor cooldown"},
     "buildAdjacencyCells": {
       "value": 2,
       "source": "ra1-code",
@@ -233,7 +264,7 @@
     "attack": {"scanTicks": 14, "retaliate": true, "scatter": true, "source": "ra1-rules", "note": "Chases its target until it is dead or lost, or fires on a cell"},
     "enter": {"scanTicks": 14, "retaliate": false, "scatter": true, "source": "ra1-rules", "note": "Stub until cards 902 and 1001: walks to the target, then guards"},
     "unload": {"scanTicks": 14, "retaliate": false, "scatter": false, "source": "ra1-rules", "note": "Stub until card 902: guards at once"},
-    "harvest": {"scanTicks": 14, "retaliate": false, "scatter": false, "source": "ra1-rules", "note": "Stub until card 404: idles"},
+    "harvest": {"scanTicks": 14, "retaliate": false, "scatter": false, "source": "ra1-rules", "note": "Card 404: seek ore, scoop, return to a refinery, dump, repeat (src/sim/systems/harvest.ts). Never answers fire or scatters by itself"},
     "sticky": {"scanTicks": 14, "retaliate": true, "scatter": false, "source": "ra1-rules", "note": "Never moves; fires at what is in weapon range"}
   }
 }

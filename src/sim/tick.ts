@@ -11,8 +11,10 @@ import { flushMapChanges } from './map/cells';
 import { servePathRequests } from './path/pathQueue';
 import { applyCommands } from './systems/orders';
 import { updateDeaths } from './systems/death';
+import { updateStorage } from './systems/harvest';
 import { updateMission } from './systems/missions';
 import { moveActor, planPath } from './systems/movement';
+import { updateOre } from './systems/ore';
 import { updateProjectile } from './systems/projectiles';
 import { updatePower } from './systems/power';
 import { updateProduction } from './systems/production';
@@ -58,8 +60,10 @@ function objectsPhase(world: World): void {
   }
 }
 
-/** Ore growth and spread (card 404). */
-function mapPhase(_world: World): void {}
+/** Ore growth and spread (card 404): one slice of the scan, and the ore mines. */
+function mapPhase(world: World): void {
+  updateOre(world);
+}
 
 /**
  * Production queues (card 403): access checks and refunds, the
@@ -73,10 +77,13 @@ function factoriesPhase(world: World): void {
 /**
  * House economy, power and support power timers (cards 402 and 1002).
  * Card 402: every player's power is recomputed from the live structures,
- * with the power events, and each structure's active flag is set.
+ * with the power events, and each structure's active flag is set. Card
+ * 404: every player's ore storage is recomputed.
  */
 function housesPhase(world: World): void {
   updatePower(world);
+  // Card 404: storage from the refineries and silos; stored ore above it is lost.
+  updateStorage(world);
 }
 
 /** Defeat and victory (card 405). */

@@ -18,7 +18,23 @@
 import { fnvBigInt, fnvBool, fnvInit, fnvInt, fnvString, type Fnv } from '../core/hash';
 import type { RngState } from '../core/rng';
 import type { GameMap } from './map/types';
-import type { Actor, Dying, Health, InfantryState, Mission, Mobile, PlayerState, Position, ProductionItem, Projectile, StructureState, Weapon, WorldState } from './types';
+import type {
+  Actor,
+  Dying,
+  HarvesterState,
+  Health,
+  InfantryState,
+  Mission,
+  Mobile,
+  OreScanState,
+  PlayerState,
+  Position,
+  ProductionItem,
+  Projectile,
+  StructureState,
+  Weapon,
+  WorldState,
+} from './types';
 
 /**
  * How the hash treats a field:
@@ -52,6 +68,8 @@ export const STATE_HASH_COVERAGE: { readonly [K in keyof WorldState]-?: HashCove
   // Always false between ticks: zones are rebuilt at the end of the tick that set it.
   zonesDirty: 'derived',
   pathQueue: 'hashed',
+  // Card 404: the ore scan's progress, its candidate lists and the ore mine timers (ORE_SCAN_HASH_COVERAGE).
+  oreScan: 'hashed',
   // Card 303: the spatial buckets follow from the actors' cells (rebuilt on load).
   buckets: 'derived',
   players: 'hashed',
@@ -102,6 +120,10 @@ export const PLAYER_HASH_COVERAGE: { readonly [K in keyof PlayerState]-?: HashCo
   faction: 'static',
   credits: 'hashed',
   ore: 'hashed',
+  // Card 404: storage is recomputed from the structures every tick; hashed anyway, like power output.
+  oreCapacity: 'hashed',
+  // The silosNeeded rate limit: history, like fundsAlertTick.
+  silosAlertTick: 'hashed',
   firepowerPercent: 'hashed',
   armorPercent: 'hashed',
   // Card 303: fixed at setup like the faction, but it decides how units react, so it is hashed.
@@ -144,6 +166,17 @@ export const PRODUCTION_ITEM_HASH_COVERAGE: { readonly [K in keyof ProductionIte
   waiting: 'hashed',
 };
 
+/** Every OreScanState field (card 404), all mixed in by hashWorld. */
+export const ORE_SCAN_HASH_COVERAGE: { readonly [K in keyof OreScanState]-?: HashCoverage } = {
+  phase: 'hashed',
+  cursor: 'hashed',
+  growth: 'hashed',
+  growthSeen: 'hashed',
+  spread: 'hashed',
+  spreadSeen: 'hashed',
+  mineTimers: 'hashed',
+};
+
 /** Production item fields mixed in after the def key, in this order (waiting as 0 or 1). */
 export const PRODUCTION_ITEM_HASH_FIELDS = ['state', 'step', 'spent', 'cost', 'ticks', 'clock'] as const satisfies readonly (keyof ProductionItem)[];
 
@@ -163,6 +196,7 @@ export const ACTOR_HASH_COVERAGE: {
   readonly projectile: { readonly [K in keyof Projectile]-?: HashCoverage };
   readonly dying: { readonly [K in keyof Dying]-?: HashCoverage };
   readonly structure: { readonly [K in keyof StructureState]-?: HashCoverage };
+  readonly harvester: { readonly [K in keyof HarvesterState]-?: HashCoverage };
 } = {
   // Card 401: the def is hashed by its id string (defKey), since typeIndex is an index into one of
   // three lists (units, structures, projectiles) and so does not name a def alone.
@@ -187,6 +221,8 @@ export const ACTOR_HASH_COVERAGE: {
     dead: 'derived',
     dying: 'component',
     structure: 'component',
+    // Card 404.
+    harvester: 'component',
   },
   pos: { x: 'hashed', y: 'hashed', cell: 'hashed', spot: 'hashed', height: 'hashed' },
   health: { hp: 'hashed', max: 'hashed' },
@@ -227,6 +263,8 @@ export const ACTOR_HASH_COVERAGE: {
   // Card 401: footprint origin, build state and animation progress. Card 402: active is set each tick
   // from the owner's power and producing (derived); producing is card 403's factory flag (hashed).
   structure: { origin: 'hashed', state: 'hashed', progress: 'hashed', active: 'derived', producing: 'hashed' },
+  // Card 404: the harvester's state, load, timer, field, target cell and refinery.
+  harvester: { state: 'hashed', cargo: 'hashed', gems: 'hashed', timer: 'hashed', field: 'hashed', target: 'hashed', refinery: 'hashed' },
 };
 
 /** Actor fields mixed into the hash, in this order. */
@@ -273,6 +311,9 @@ export const PROJECTILE_HASH_FIELDS = [
 /** Dying fields (card 304), mixed in when present, then the crew list. */
 export const DYING_HASH_FIELDS = ['kind', 'age', 'ticks', 'killer'] as const satisfies readonly (keyof Dying)[];
 
+/** Harvester fields (card 404), mixed in when present. */
+export const HARVESTER_HASH_FIELDS = ['state', 'cargo', 'gems', 'timer', 'field', 'target', 'refinery'] as const satisfies readonly (keyof HarvesterState)[];
+
 /** Structure fields (card 401, producing from card 402 as 0 or 1), mixed in when present. */
 export const STRUCTURE_HASH_FIELDS = ['origin', 'state', 'progress', 'producing'] as const satisfies readonly (keyof StructureState)[];
 
@@ -308,6 +349,8 @@ export type HashableActor = Readonly<Record<HashedActorField, number>> & {
   readonly crew?: readonly number[];
   /** Card 401: the structure component. */
   readonly structure?: Readonly<Record<(typeof STRUCTURE_HASH_FIELDS)[number], number>>;
+  /** Card 404: the harvester component. */
+  readonly harvester?: Readonly<Record<(typeof HARVESTER_HASH_FIELDS)[number], number>>;
 };
 
 function hashPart<F extends string>(h: Fnv, fields: readonly F[], part: Readonly<Record<F, number>> | undefined): Fnv {
@@ -321,6 +364,9 @@ export interface HashablePlayer {
   readonly credits: number;
   /** Stored ore, the capped money pool. */
   readonly ore: number;
+  /** Card 404: storage capacity and the silosNeeded alert tick; absent counts as 0 and -1. */
+  readonly oreCapacity?: number;
+  readonly silosAlertTick?: number;
   /** House biases in percent (card 301). */
   readonly firepowerPercent: number;
   readonly armorPercent: number;
@@ -362,6 +408,8 @@ export interface HashableWorld {
   readonly nextId?: number;
   /** Current hit points of each map bridge, in map order. */
   readonly bridges?: readonly number[];
+  /** Card 404: the ore scan and the ore mine timers. */
+  readonly oreScan?: Readonly<OreScanState>;
 }
 
 function assertAscending(kind: string, ids: readonly { id: number }[]): void {
@@ -398,6 +446,8 @@ export function hashWorld(w: HashableWorld): number {
     h = fnvInt(h, p.countryBuildPercent ?? 100);
     h = fnvInt(h, p.difficultyBuildPercent ?? 100);
     h = fnvBigInt(h, p.fundsAlertTick ?? -1);
+    h = fnvBigInt(h, p.oreCapacity ?? 0);
+    h = fnvBigInt(h, p.silosAlertTick ?? -1);
     const primaries = p.primaryFactory ?? [];
     h = fnvInt(h, primaries.length);
     for (const id of primaries) h = fnvInt(h, id);
@@ -432,6 +482,7 @@ export function hashWorld(w: HashableWorld): number {
       for (const hp of crew) h = fnvInt(h, hp);
     }
     h = hashPart(h, STRUCTURE_HASH_FIELDS, a.structure);
+    h = hashPart(h, HARVESTER_HASH_FIELDS, a.harvester);
   }
 
   h = fnvInt(h, w.ore.length);
@@ -453,6 +504,19 @@ export function hashWorld(w: HashableWorld): number {
   const bridges = w.bridges ?? [];
   h = fnvInt(h, bridges.length);
   for (const hp of bridges) h = fnvInt(h, hp);
+
+  const scan = w.oreScan;
+  h = fnvBool(h, scan !== undefined);
+  if (scan) {
+    h = fnvInt(h, scan.phase);
+    h = fnvInt(h, scan.cursor);
+    h = fnvInt(h, scan.growthSeen);
+    h = fnvInt(h, scan.spreadSeen);
+    for (const list of [scan.growth, scan.spread, scan.mineTimers]) {
+      h = fnvInt(h, list.length);
+      for (const v of list) h = fnvInt(h, v);
+    }
+  }
 
   return h;
 }
@@ -483,6 +547,7 @@ export function hashableActor(a: Actor): HashableActor {
     ...(a.structure
       ? { structure: { origin: a.structure.origin, state: a.structure.state, progress: a.structure.progress, producing: a.structure.producing ? 1 : 0 } }
       : {}),
+    ...(a.harvester ? { harvester: a.harvester } : {}),
     ...(m
       ? {
           move: {
@@ -510,7 +575,7 @@ export function hashableActor(a: Actor): HashableActor {
  * Hash of a live world state: tick, RNG, players and actors in id order,
  * the ore layer, every other per-cell layer that is state (map land and its
  * sources, overlays, smudges, the three occupancy layers), the path queue,
- * the next id and the bridges. Equal states give equal hashes on every
+ * the next id, the bridges and the ore scan. Equal states give equal hashes on every
  * machine. Zones, crusher flags and the speed table are not hashed: they
  * follow from the land and the rules. See STATE_HASH_COVERAGE.
  */
@@ -540,5 +605,6 @@ export function hashWorldState(state: WorldState): number {
     pathQueue: state.pathQueue,
     nextId: state.nextId,
     bridges: map.bridges.map((b) => b.hp),
+    oreScan: state.oreScan,
   });
 }

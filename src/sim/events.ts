@@ -89,9 +89,32 @@ export type SimEvent =
   | (At & { kind: 'newOptions'; player: PlayerId; ids: string[] })
   /** Defs the player could build at the end of the last tick and no longer can (card 403). */
   | (At & { kind: 'optionsLost'; player: PlayerId; ids: string[] })
-  | (At & { kind: 'harvesterIdle'; id: ActorId })
-  /** A cell's ore or gems ran out (card 404 emits it; the AI's economy manager listens). */
-  | (At & { kind: 'oreDepleted'; cell: number })
+  /**
+   * A harvester on the Harvest mission went idle (card 404): `reason` noOre
+   * (nothing reachable within the far scan) or noRefinery (a load to dump and
+   * no finished refinery). It looks again by itself every harvesterIdleRetryTicks.
+   */
+  | (At & { kind: 'harvesterIdle'; id: ActorId; owner: PlayerId; reason: 'noOre' | 'noRefinery' })
+  /**
+   * A harvester's field ran dry (card 404): nothing left within the near scan
+   * of `cell`, the last cell it scooped. For the AI's economy manager.
+   */
+  | (At & { kind: 'oreDepleted'; cell: number; id: ActorId; owner: PlayerId })
+  /** A harvester took a hit (card 404). It does not flee by itself; the AI listens and defends it. attacker as for damaged. */
+  | (At & { kind: 'harvesterAttacked'; id: ActorId; owner: PlayerId; attacker: ActorId })
+  /**
+   * A harvester dumped its load at a refinery (card 404): `amount` credits of
+   * ore, `stored` went into the player's stored ore, `lost` did not fit.
+   */
+  | (At & { kind: 'oreDelivered'; player: PlayerId; id: ActorId; refinery: ActorId; amount: number; stored: number; lost: number })
+  /** Storage is full or nearly so (card 404): harvested ore was lost, or free storage is low. At most once per silosNeededAlertTicks per player. */
+  | (At & { kind: 'silosNeeded'; player: PlayerId })
+  /**
+   * A cell's ore or gems changed (card 404): scooped, grown, spread or run
+   * out. `type` is the RES code and `stage` the new stage. The terrain layer
+   * redraws that cell's chunk.
+   */
+  | (At & { kind: 'resourceChanged'; cell: number; type: number; stage: number })
   | (At & { kind: 'enemySighted'; player: PlayerId; id: ActorId })
   /** A player's power output or drain changed (card 402): placement, build-up, sale, loss, capture, or a plant's hit points. */
   | (At & { kind: 'powerChanged'; player: PlayerId; output: number; drain: number })
@@ -133,6 +156,10 @@ export const SIM_EVENT_KINDS = [
   'optionsLost',
   'harvesterIdle',
   'oreDepleted',
+  'harvesterAttacked',
+  'oreDelivered',
+  'silosNeeded',
+  'resourceChanged',
   'enemySighted',
   'powerChanged',
   'supportPowerReady',
