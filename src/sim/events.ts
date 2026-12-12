@@ -5,8 +5,9 @@
  * saved, so a listener can never change the outcome of a game; a listener
  * that wants to act sends a command through `world.enqueue`.
  *
- * The union lists every event the game will need. Card 201 emits only
- * `spawned` and `moveArrived`; the cards that own each system emit the rest.
+ * The union lists every event the game will need (research/05 item 2).
+ * Cards 201 and 202 emit only `spawned` and `moveArrived`; the cards that own
+ * each system emit the rest.
  */
 import type { ActorId, PlayerId } from '../core/ids';
 
@@ -25,6 +26,8 @@ export type SimEvent =
   /** A structure finished building and waits for placement. */
   | (At & { kind: 'structureReady'; owner: PlayerId; defId: string })
   | (At & { kind: 'harvesterIdle'; id: ActorId })
+  /** A cell's ore or gems ran out (card 404 emits it; the AI's economy manager listens). */
+  | (At & { kind: 'oreDepleted'; cell: number })
   | (At & { kind: 'enemySighted'; player: PlayerId; id: ActorId })
   | (At & { kind: 'powerChanged'; player: PlayerId; output: number; drain: number })
   | (At & { kind: 'supportPowerReady'; player: PlayerId; power: string })
@@ -43,6 +46,7 @@ export const SIM_EVENT_KINDS = [
   'unitProduced',
   'structureReady',
   'harvesterIdle',
+  'oreDepleted',
   'enemySighted',
   'powerChanged',
   'supportPowerReady',

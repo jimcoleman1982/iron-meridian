@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CELL_PX } from '../../src/core/fixed';
-import { mapUrlFromQuery } from '../../src/game/session';
+import { clearAssetUrlCache } from '../../src/game/assetUrls';
+import { mapSourceFromQuery, mapUrlFromQuery } from '../../src/game/session';
 import { LAND_COLORS, buildPlaceholderTileset, darker, displayLand, dotCount } from '../../src/render/placeholderTiles';
 import { LAND, LAND_COUNT, LAND_IDS, MAX_STAGE } from '../../src/sim/map/types';
 
@@ -65,11 +66,24 @@ describe('placeholder tileset', () => {
 });
 
 describe('session map URL', () => {
-  it('defaults to the dev map and accepts ids and relative json paths only', () => {
-    expect(mapUrlFromQuery('', '/')).toBe('/assets/maps/dev-flat.json');
-    expect(mapUrlFromQuery('?map=river-crossing', '/')).toBe('/assets/maps/river-crossing.json');
-    expect(mapUrlFromQuery('?map=assets/maps/test.json', '/')).toBe('/assets/maps/test.json');
-    expect(mapUrlFromQuery('?map=https://evil.example/x.json', '/')).toBe('/assets/maps/dev-flat.json');
-    expect(mapUrlFromQuery('?map=../secret.json', '/')).toBe('/assets/maps/dev-flat.json');
+  const noManifest = (): Promise<Response> => Promise.resolve(new Response('', { status: 404 }));
+  const withManifest = (): Promise<Response> =>
+    Promise.resolve(new Response(JSON.stringify({ version: 1, maps: { 'dev-flat': 'assets/maps/dev-flat.0123456789.json' } })));
+
+  it('defaults to the dev map and accepts ids and relative json paths only', async () => {
+    clearAssetUrlCache();
+    expect(await mapUrlFromQuery('', '/', noManifest)).toBe('/assets/maps/dev-flat.json');
+    expect(await mapUrlFromQuery('?map=river-crossing', '/', noManifest)).toBe('/assets/maps/river-crossing.json');
+    expect(await mapUrlFromQuery('?map=assets/maps/test.json', '/', noManifest)).toBe('/assets/maps/test.json');
+    expect(await mapUrlFromQuery('?map=https://evil.example/x.json', '/', noManifest)).toBe('/assets/maps/dev-flat.json');
+    expect(await mapUrlFromQuery('?map=../secret.json', '/', noManifest)).toBe('/assets/maps/dev-flat.json');
+    expect(mapSourceFromQuery('?map=../secret.json')).toEqual({ kind: 'id', id: 'dev-flat' });
+  });
+
+  it('loads the content-hashed map file named by the manifest', async () => {
+    clearAssetUrlCache();
+    expect(await mapUrlFromQuery('', '/', withManifest)).toBe('/assets/maps/dev-flat.0123456789.json');
+    expect(await mapUrlFromQuery('?map=other', '/', withManifest)).toBe('/assets/maps/other.json');
+    clearAssetUrlCache();
   });
 });

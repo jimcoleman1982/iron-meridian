@@ -55,6 +55,13 @@ export const MAP_LOCOMOTORS = ['foot', 'wheel', 'track', 'float', 'wing'] as con
 export type MapLocomotor = (typeof MAP_LOCOMOTORS)[number];
 export const LOCO = { foot: 0, wheel: 1, track: 2, float: 3, wing: 4 } as const satisfies Record<MapLocomotor, number>;
 export const LOCO_COUNT = MAP_LOCOMOTORS.length;
+/**
+ * Zone kinds: one per locomotor (indexed by LOCO) plus the crusher variant,
+ * which moves like a track but may also cross crushable walls (research/02
+ * section 5.6, research/07 section 2 "Zones").
+ */
+export const ZONE_CRUSHER = LOCO_COUNT;
+export const ZONE_KINDS = LOCO_COUNT + 1;
 /** Ground locomotors, used for the "starts reach each other by land" check. */
 export const GROUND_LOCOMOTORS = [LOCO.foot, LOCO.wheel, LOCO.track] as const;
 
@@ -229,15 +236,20 @@ export interface ZoneGrid {
   objectAt: Int16Array;
   /** Speed percent per land and locomotor: `speed[land * LOCO_COUNT + loco]`, 0 is impassable. */
   speed: Uint8Array;
+  /**
+   * 1 where a crusher may cross a wall (a crushable wall on land a track can
+   * drive). Optional: without it the crusher zone equals the track zone.
+   */
+  crushable?: Uint8Array;
 }
 
-/** Connectivity zones per locomotor. Zone 0 means impassable; ids start at 1. */
+/** Connectivity zones per zone kind. Zone 0 means impassable; ids start at 1. */
 export interface ZoneSet {
   w: number;
   h: number;
-  /** One array per locomotor, indexed by LOCO. */
+  /** One array per zone kind: indexed by LOCO, then ZONE_CRUSHER. */
   ids: Uint16Array[];
-  /** Number of zones per locomotor. */
+  /** Number of zones per zone kind. */
   counts: number[];
 }
 
@@ -260,6 +272,8 @@ export interface GameMap extends ZoneGrid {
   bridgeAt: Int16Array;
   /** 1 when buildable, per land code. */
   buildable: Uint8Array;
+  /** Crushable wall cells (see ZoneGrid). The loader leaves it all 0; the world fills it from the wall rules. */
+  crushable: Uint8Array;
   objects: PlacedObject[];
   bridges: MapBridge[];
   /** Sorted by slot. */

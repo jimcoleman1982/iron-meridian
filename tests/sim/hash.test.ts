@@ -49,6 +49,8 @@ describe('hashWorld', () => {
       (w) => ({ ...w, actors: [{ ...w.actors[0]!, hp: 49 }, w.actors[1]!] }),
       (w) => ({ ...w, actors: [{ ...w.actors[0]!, facing: 65 }, w.actors[1]!] }),
       (w) => ({ ...w, ore: Uint8Array.from([0, 0, 3, 11, 0, 8]) }),
+      (w) => ({ ...w, layers: [Uint8Array.from([0, 0, 0, 0, 0, 0])] }),
+      (w) => ({ ...w, pathQueue: [{ id: 1, tick: 3 }] }),
     ];
     for (const change of variants) expect(hashWorld(change(sampleWorld()))).not.toBe(base);
   });

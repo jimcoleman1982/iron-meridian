@@ -13,18 +13,29 @@
  * Ground and naval movement stays inside the playable bounds. Aircraft
  * (wing) ignore terrain and bounds: every cell is wing zone 1.
  *
+ * Besides one zone kind per locomotor there is the crusher kind
+ * (ZONE_CRUSHER): track movement that may also cross crushable walls.
+ *
  * Deterministic: cells are scanned in ascending index order, so zone ids
  * depend only on the grid.
  */
-import { LOCO, LOCO_COUNT, type ZoneGrid, type ZoneSet } from './types';
+import { LOCO, LOCO_COUNT, ZONE_CRUSHER, ZONE_KINDS, type ZoneGrid, type ZoneSet } from './types';
 
-/** True when a locomotor may stand in a cell, ignoring units and buildings. */
-export function isPassable(grid: ZoneGrid, loco: number, cell: number): boolean {
-  if (loco === LOCO.wing) return true;
+/**
+ * True when a zone kind (a LOCO code or ZONE_CRUSHER) may stand in a cell,
+ * ignoring units and buildings.
+ */
+export function isPassable(grid: ZoneGrid, kind: number, cell: number): boolean {
+  if (kind === LOCO.wing) return true;
   const x = cell % grid.w;
   const y = (cell - x) / grid.w;
   const b = grid.bounds;
   if (x < b.x || y < b.y || x >= b.x + b.w || y >= b.y + b.h) return false;
+  let loco = kind;
+  if (kind === ZONE_CRUSHER) {
+    if ((grid.crushable?.[cell] ?? 0) !== 0) return true;
+    loco = LOCO.track;
+  }
   if ((grid.objectAt[cell] ?? -1) >= 0) return false;
   return (grid.speed[(grid.land[cell] ?? 0) * LOCO_COUNT + loco] ?? 0) > 0;
 }
@@ -33,7 +44,7 @@ export function isPassable(grid: ZoneGrid, loco: number, cell: number): boolean 
 export function createZones(w: number, h: number): ZoneSet {
   const ids: Uint16Array[] = [];
   const counts: number[] = [];
-  for (let l = 0; l < LOCO_COUNT; l++) {
+  for (let l = 0; l < ZONE_KINDS; l++) {
     ids.push(new Uint16Array(w * h));
     counts.push(0);
   }
@@ -47,13 +58,16 @@ export function buildZones(grid: ZoneGrid): ZoneSet {
   return zones;
 }
 
+/** Every zone kind, in rebuild order. */
+export const ALL_ZONE_KINDS: readonly number[] = Array.from({ length: ZONE_KINDS }, (_, i) => i);
+
 /**
- * Recomputes zone ids in place. Pass `locomotors` (LOCO codes) to rebuild
- * only some; by default all are rebuilt.
+ * Recomputes zone ids in place. Pass `locomotors` (zone kinds: LOCO codes
+ * or ZONE_CRUSHER) to rebuild only some; by default all are rebuilt.
  */
 export function rebuild(zones: ZoneSet, grid: ZoneGrid, locomotors?: readonly number[]): void {
   if (zones.w !== grid.w || zones.h !== grid.h) throw new RangeError('rebuild: zone set and grid sizes differ');
-  const list = locomotors ?? [0, 1, 2, 3, 4];
+  const list = locomotors ?? ALL_ZONE_KINDS;
   const n = grid.w * grid.h;
   const stack = new Int32Array(n);
   for (const loco of list) {
@@ -93,7 +107,7 @@ function visit(grid: ZoneGrid, loco: number, ids: Uint16Array, stack: Int32Array
   return top + 1;
 }
 
-/** Zone id of a cell for a locomotor; 0 when impassable. */
+/** Zone id of a cell for a zone kind; 0 when impassable. */
 export function zoneOf(zones: ZoneSet, loco: number, cell: number): number {
   return zones.ids[loco]?.[cell] ?? 0;
 }

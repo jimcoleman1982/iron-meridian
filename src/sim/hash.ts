@@ -17,8 +17,8 @@ export const ACTOR_HASH_FIELDS = ['id', 'typeIndex', 'owner', 'x', 'y', 'facing'
 
 export type HashedActorField = (typeof ACTOR_HASH_FIELDS)[number];
 
-/** Movement fields mixed in, in this order, for actors that can move (card 201). */
-export const MOVE_HASH_FIELDS = ['dest', 'nextCell', 'progress', 'sub', 'pathLength'] as const;
+/** Movement fields mixed in, in this order, for actors that can move (cards 201 and 202). */
+export const MOVE_HASH_FIELDS = ['dest', 'nextCell', 'progress', 'sub', 'pathLength', 'pathPending', 'blockedTicks', 'avoid'] as const;
 export type HashedMoveField = (typeof MOVE_HASH_FIELDS)[number];
 
 export type HashableActor = Readonly<Record<HashedActorField, number>> & {
@@ -42,6 +42,14 @@ export interface HashableWorld {
   readonly actors: readonly HashableActor[];
   /** Ore and gem density per map cell, row-major. */
   readonly ore: ArrayLike<number>;
+  /**
+   * Other per-cell gameplay layers, row-major, hashed in this order when
+   * present (card 202: land, overlay, overlayType, overlayLevel, smudge,
+   * smudgeLevel). Occupancy layers are left out: they follow from the actors.
+   */
+  readonly layers?: readonly ArrayLike<number>[];
+  /** Waiting path requests as (actor id, request tick) pairs, in queue order. */
+  readonly pathQueue?: readonly { readonly id: number; readonly tick: number }[];
 }
 
 function assertAscending(kind: string, ids: readonly { id: number }[]): void {
@@ -79,6 +87,19 @@ export function hashWorld(w: HashableWorld): number {
   h = fnvInt(h, w.ore.length);
   for (let i = 0; i < w.ore.length; i++) h = fnvInt(h, w.ore[i] ?? 0);
 
+  const layers = w.layers ?? [];
+  h = fnvInt(h, layers.length);
+  for (const layer of layers) {
+    h = fnvInt(h, layer.length);
+    for (let i = 0; i < layer.length; i++) h = fnvInt(h, layer[i] ?? 0);
+  }
+  const queue = w.pathQueue ?? [];
+  h = fnvInt(h, queue.length);
+  for (const r of queue) {
+    h = fnvInt(h, r.id);
+    h = fnvBigInt(h, r.tick);
+  }
+
   return h;
 }
 
@@ -93,13 +114,26 @@ export function hashableActor(a: Actor): HashableActor {
     y: a.pos?.y ?? 0,
     facing: a.facing ?? 0,
     hp: a.health?.hp ?? 0,
-    ...(m ? { move: { dest: m.dest, nextCell: m.nextCell, progress: m.progress, sub: m.sub, pathLength: m.path.length } } : {}),
+    ...(m
+      ? {
+          move: {
+            dest: m.dest,
+            nextCell: m.nextCell,
+            progress: m.progress,
+            sub: m.sub,
+            pathLength: m.path.length,
+            pathPending: m.pathPending ? 1 : 0,
+            blockedTicks: m.blockedTicks,
+            avoid: m.avoid,
+          },
+        }
+      : {}),
   };
 }
 
 /**
- * Hash of a live world state: tick, RNG, players and actors in id order, and
- * the ore layer. Equal states give equal hashes on every machine.
+ * Hash of a live world state: tick, RNG, players and actors in id order,
+ * the ore layer, the other gameplay cell layers and the path queue. Equal states give equal hashes on every machine.
  */
 export function hashWorldState(state: WorldState): number {
   return hashWorld({
@@ -108,5 +142,7 @@ export function hashWorldState(state: WorldState): number {
     players: state.players,
     actors: state.actors.map(hashableActor),
     ore: state.map.resStage,
+    layers: [state.map.land, state.overlay, state.overlayType, state.overlayLevel, state.smudge, state.smudgeLevel],
+    pathQueue: state.pathQueue,
   });
 }

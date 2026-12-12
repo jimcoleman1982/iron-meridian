@@ -19,7 +19,7 @@ function spawn(world: World, cmd: Extract<Command, { t: 'spawn' }>): void {
   const state = world.state;
   const def = world.rules.unitById[cmd.def];
   if (!def || !state.players[cmd.owner] || !inGrid(world, cmd.cell)) return;
-  if (!isPassable(state.map, def.loco, cmd.cell) || state.vehicleAt[cmd.cell] !== NO_ACTOR) return;
+  if (!isPassable(state.map, def.loco, cmd.cell) || state.vehicleAt[cmd.cell] !== NO_ACTOR || state.buildingAt[cmd.cell] !== NO_ACTOR) return;
   const w = state.map.w;
   const x = cmd.cell % w;
   const actor = addActor(state, {
@@ -31,7 +31,19 @@ function spawn(world: World, cmd: Extract<Command, { t: 'spawn' }>): void {
     health: { hp: def.hp, max: def.hp },
   });
   if (def.maxSpeed > 0) {
-    actor.mobile = { loco: def.loco, dest: -1, path: [], nextCell: -1, progress: 0, stepLength: 0, sub: 0 };
+    actor.mobile = {
+      loco: def.loco,
+      dest: -1,
+      path: [],
+      pathPending: false,
+      partial: false,
+      blockedTicks: 0,
+      avoid: -1,
+      nextCell: -1,
+      progress: 0,
+      stepLength: 0,
+      sub: 0,
+    };
   }
   state.vehicleAt[cmd.cell] = actor.id;
   world.events.push({ kind: 'spawned', tick: state.tick, id: actor.id, defId: def.id, owner: cmd.owner, cell: cmd.cell });
@@ -43,7 +55,7 @@ function move(world: World, player: number, cmd: Extract<Command, { t: 'move' }>
   for (const id of ids) {
     const a = getActor(world.state, id);
     if (!a || a.owner !== player || !a.mobile) continue;
-    orderMove(world.state, a, cmd.cell);
+    orderMove(world, a, cmd.cell);
   }
 }
 

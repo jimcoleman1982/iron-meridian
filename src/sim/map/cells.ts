@@ -1,0 +1,127 @@
+/**
+ * Per-cell layers of the live world beside the map's land (research/04
+ * section 5, research/07 "What this means" item 3): overlays (ore, gems,
+ * walls with a damage level, crates), smudges (bibs, craters), and the
+ * occupancy layers for buildings, vehicles and infantry spots. All typed
+ * arrays indexed by cell, so state stays plain data.
+ *
+ * Changing terrain goes through `markCellChanged`, which recomputes the
+ * cell's land and schedules a zone rebuild for the end of the tick, so a
+ * fallen bridge, a dead tree or a changed wall is seen by every path search
+ * from the next tick on.
+ */
+import { LOCO, LOCO_COUNT, RES, type GameMap } from './types';
+import { effectiveLand } from './load';
+import { rebuild } from './zones';
+import type { Rules } from '../rules/load';
+import type { WorldState } from '../types';
+
+/** Overlay codes in `WorldState.overlay`. */
+export const OVERLAY = { none: 0, ore: 1, gems: 2, wall: 3, crate: 4 } as const;
+/** Smudge codes in `WorldState.smudge`. */
+export const SMUDGE = { none: 0, bib: 1, crater: 2 } as const;
+/** Infantry spots per cell (research/02 section 5.5). */
+export const INFANTRY_SPOTS = 5;
+
+/** The per-cell arrays a new world starts with, empty. */
+export function createCellLayers(n: number): Pick<
+  WorldState,
+  'vehicleAt' | 'buildingAt' | 'infantrySpots' | 'overlay' | 'overlayType' | 'overlayLevel' | 'smudge' | 'smudgeLevel'
+> {
+  return {
+    vehicleAt: new Int32Array(n),
+    buildingAt: new Int32Array(n),
+    infantrySpots: new Int32Array(n * INFANTRY_SPOTS),
+    overlay: new Uint8Array(n),
+    overlayType: new Uint8Array(n),
+    overlayLevel: new Uint8Array(n),
+    smudge: new Uint8Array(n),
+    smudgeLevel: new Uint8Array(n),
+  };
+}
+
+function wallCrushable(rules: Rules, typeIndex: number): boolean {
+  return rules.structures[typeIndex]?.wall?.crushable === true;
+}
+
+/** 1 when a crusher may cross this wall cell: a crushable wall over land a track can drive. */
+function crushableAt(state: WorldState, rules: Rules, cell: number): number {
+  const map = state.map;
+  if (state.overlay[cell] !== OVERLAY.wall || !wallCrushable(rules, state.overlayType[cell]!)) return 0;
+  return (map.speed[map.baseLand[cell]! * LOCO_COUNT + LOCO.track] ?? 0) > 0 ? 1 : 0;
+}
+
+/**
+ * Fills the overlay layer from a freshly loaded map: ore and gems from the
+ * resource layer, walls from the map's wall objects. Walls then live in the
+ * overlay only (their land is Wall), so `objectAt` keeps trees, mines and
+ * civilian buildings. Rebuilds the crusher zones, which need the wall rules.
+ */
+export function initCellLayers(state: WorldState, rules: Rules): void {
+  const map = state.map;
+  const n = map.w * map.h;
+  for (let c = 0; c < n; c++) {
+    const res = map.resType[c];
+    if (res === RES.ore) state.overlay[c] = OVERLAY.ore;
+    else if (res === RES.gems) state.overlay[c] = OVERLAY.gems;
+  }
+  map.objects.forEach((o, index) => {
+    if (o.kind !== 'wall') return;
+    const def = rules.structureById[o.type];
+    for (const c of o.cells) {
+      state.overlay[c] = OVERLAY.wall;
+      state.overlayType[c] = def ? def.index : 0;
+      state.overlayLevel[c] = 0;
+      if (map.objectAt[c] === index) map.objectAt[c] = -1;
+    }
+  });
+  for (let c = 0; c < n; c++) {
+    map.land[c] = landOf(map, state, c);
+    map.crushable[c] = crushableAt(state, rules, c);
+  }
+  rebuild(map.zones, map);
+}
+
+function landOf(map: GameMap, state: WorldState, cell: number): number {
+  return effectiveLand(map.baseLand[cell]!, map.resType[cell]!, state.overlay[cell] === OVERLAY.wall ? 1 : 0);
+}
+
+/**
+ * Call after anything that can change how a cell is crossed: a bridge falls
+ * or is repaired (map.baseLand), a tree or other object dies (map.objectAt),
+ * a wall is built, damaged or destroyed (overlay), ore appears or runs out.
+ * Recomputes the cell's land and crusher flag now and rebuilds every zone
+ * kind once at the end of the tick.
+ */
+export function markCellChanged(state: WorldState, rules: Rules, x: number, y: number): void {
+  const map = state.map;
+  if (x < 0 || y < 0 || x >= map.w || y >= map.h) return;
+  const c = y * map.w + x;
+  map.land[c] = landOf(map, state, c);
+  map.crushable[c] = crushableAt(state, rules, c);
+  state.zonesDirty = true;
+}
+
+/** End of tick: rebuilds the zones if any cell changed. */
+export function flushMapChanges(state: WorldState): void {
+  if (!state.zonesDirty) return;
+  rebuild(state.map.zones, state.map);
+  state.zonesDirty = false;
+}
+
+/**
+ * The one writer for resources (card 404 harvests and grows ore through
+ * it): sets type and stage in the map's resource layer, keeps the overlay
+ * code in step, and marks the cell changed (ore land moves slower than
+ * clear). A wall cell keeps its wall.
+ */
+export function setResource(state: WorldState, rules: Rules, cell: number, type: number, stage: number): void {
+  const map = state.map;
+  map.resType[cell] = type;
+  map.resStage[cell] = type === RES.none ? 0 : stage;
+  if (state.overlay[cell] !== OVERLAY.wall && state.overlay[cell] !== OVERLAY.crate) {
+    state.overlay[cell] = type === RES.ore ? OVERLAY.ore : type === RES.gems ? OVERLAY.gems : OVERLAY.none;
+  }
+  const x = cell % map.w;
+  markCellChanged(state, rules, x, (cell - x) / map.w);
+}

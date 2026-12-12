@@ -274,6 +274,7 @@ export function loadMap(json: unknown, terrain: readonly TerrainDef[]): GameMap 
     bridgeAt,
     speed,
     buildable,
+    crushable: new Uint8Array(n),
     objects,
     bridges,
     starts,

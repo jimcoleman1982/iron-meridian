@@ -2,7 +2,9 @@
  * A play session: fetches a map JSON by URL, loads it through the headless
  * map loader (card 105) with the terrain content, and builds a game on it
  * (card 201). The map comes from `?map=` (a map id such as `dev-flat`, or a
- * relative `.json` path on this site), else the dev map.
+ * relative `.json` path on this site), else the dev map. Map ids resolve
+ * through the build's map manifest (card 108) to the content-hashed file,
+ * so a changed map is never served stale from the immutable asset cache.
  */
 import type { PlayerId } from '../core/ids';
 import { FACING_EAST } from '../core/fixed';
@@ -13,10 +15,35 @@ import type { GameMap } from '../sim/map/types';
 import { defaultRules, type Rules } from '../sim/rules/load';
 import { stepWorld } from '../sim/tick';
 import { createWorld, type World } from '../sim/world';
+import { resolveMapUrl } from './assetUrls';
 
-export const DEFAULT_MAP_PATH = 'assets/maps/dev-flat.json';
+export const DEFAULT_MAP_ID = 'dev-flat';
 const MAP_ID = /^[a-z0-9][a-z0-9-]*$/;
 const RELATIVE_JSON = /^[A-Za-z0-9._/-]+\.json$/;
+
+/** What `?map=` names: a map id, or a same-site relative JSON path. Anything else means the dev map. */
+export type MapSource = { kind: 'id'; id: string } | { kind: 'path'; path: string };
+
+export function mapSourceFromQuery(search: string): MapSource {
+  const raw = new URLSearchParams(search).get('map')?.trim() ?? '';
+  if (MAP_ID.test(raw)) return { kind: 'id', id: raw };
+  if (RELATIVE_JSON.test(raw) && !raw.includes('..') && !raw.startsWith('/')) return { kind: 'path', path: raw };
+  return { kind: 'id', id: DEFAULT_MAP_ID };
+}
+
+type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
+
+/**
+ * Map URL for a page query string, relative to the site base: an id goes
+ * through the manifest to its hashed file (plain `<id>.json` when there is
+ * no manifest, as on the dev server); a relative path is used as given.
+ */
+export async function mapUrlFromQuery(search: string, base: string, fetcher?: Fetcher): Promise<string> {
+  const source = mapSourceFromQuery(search);
+  const root = base.endsWith('/') ? base : `${base}/`;
+  if (source.kind === 'path') return `${root}${source.path}`;
+  return fetcher ? resolveMapUrl(source.id, root, fetcher) : resolveMapUrl(source.id, root);
+}
 
 /**
  * Ticks between issuing a command and the tick it applies on (research/04
@@ -25,19 +52,6 @@ const RELATIVE_JSON = /^[A-Za-z0-9._/-]+\.json$/;
 export const INPUT_DELAY_TICKS = 1;
 /** Fixed game seed until the skirmish setup screen (card 1302) picks one. */
 export const DEFAULT_SEED = 0x1996;
-
-/**
- * Map URL for a page query string, relative to the site base. Only map ids
- * and same-site relative paths are accepted; anything else falls back to
- * the dev map.
- */
-export function mapUrlFromQuery(search: string, base: string): string {
-  const raw = new URLSearchParams(search).get('map')?.trim() ?? '';
-  const root = base.endsWith('/') ? base : `${base}/`;
-  if (MAP_ID.test(raw)) return `${root}assets/maps/${raw}.json`;
-  if (RELATIVE_JSON.test(raw) && !raw.includes('..') && !raw.startsWith('/')) return `${root}${raw}`;
-  return `${root}${DEFAULT_MAP_PATH}`;
-}
 
 /**
  * A running game: the world, the event bus the UI, audio and AI listen on,

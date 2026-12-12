@@ -2,7 +2,8 @@
  * The game renderer: one PixiJS v8 application on WebGL drawing a 640 x 400
  * logical canvas, scaled by a whole number to the window with CSS
  * `image-rendering: pixelated` (set in index.html) and nearest sampling on
- * every texture. Layers: world (terrain, then actors), sidebar, debug readout.
+ * every texture. Layers: world (terrain, the F4 path overlay, then actors),
+ * sidebar, debug readout.
  */
 import { Application, Container, Text, TextureSource, type Ticker } from 'pixi.js';
 import { CELL_PX } from '../core/fixed';
@@ -13,6 +14,7 @@ import { ActorLayer, type SelectionView } from './actorLayer';
 import { createPlaceholderAtlas, type TileAtlas } from './atlas';
 import { Camera, cameraBounds } from './camera';
 import { DebugOverlay } from './debugOverlay';
+import { PathOverlay } from './pathOverlay';
 import { SidebarPlaceholder } from './sidebar';
 import { TerrainLayer } from './terrainLayer';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH, TACTICAL_HEIGHT, TACTICAL_WIDTH, fitScreen } from './view';
@@ -26,6 +28,7 @@ export class GameRenderer {
   private readonly input: ScrollInputTracker;
   private terrain: TerrainLayer | null = null;
   private actors: ActorLayer | null = null;
+  private paths: PathOverlay | null = null;
   private camera: Camera | null = null;
   private readonly frameHooks: ((dtMs: number) => void)[] = [];
 
@@ -38,6 +41,9 @@ export class GameRenderer {
       if (e.code === 'F3') {
         e.preventDefault();
         if (!e.repeat) this.debug.toggle();
+      } else if (e.code === 'F4') {
+        e.preventDefault();
+        if (!e.repeat) this.paths?.toggle();
       }
     });
     app.ticker.add(this.frame, this);
@@ -90,9 +96,19 @@ export class GameRenderer {
   /** Draws a world's actors above the terrain. Returns the layer so the loop can feed it tick snapshots and the blend factor. */
   attachWorld(state: WorldState, selection: SelectionView): ActorLayer {
     this.actors?.destroy();
+    const wasShown = this.paths?.visible ?? false;
+    this.paths?.destroy();
+    this.paths = new PathOverlay(state, selection);
+    if (wasShown) this.paths.toggle();
     this.actors = new ActorLayer(state, selection);
-    this.world.addChild(this.actors.container);
+    // Path and zone overlay (F4) sits between the terrain and the units.
+    this.world.addChild(this.paths.container, this.actors.container);
     return this.actors;
+  }
+
+  /** True while the F4 path overlay is shown. */
+  get pathOverlayVisible(): boolean {
+    return this.paths?.visible ?? false;
   }
 
   /** Runs `fn` at the start of every display frame with the real milliseconds since the last frame. */
@@ -127,6 +143,7 @@ export class GameRenderer {
       cam.update(dt, this.input.read());
       this.world.position.set(-cam.x, -cam.y);
       this.terrain.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
+      this.paths?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.actors?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.sidebar.setView(cam.x, cam.y);
     }

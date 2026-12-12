@@ -7,8 +7,10 @@
  * Phases that have no system yet are empty functions kept in place so later
  * cards slot in without reordering anything.
  */
+import { flushMapChanges } from './map/cells';
+import { servePathRequests } from './path/pathQueue';
 import { applyCommands } from './systems/orders';
-import { moveActor } from './systems/movement';
+import { moveActor, planPath } from './systems/movement';
 import type { SimEvent } from './events';
 import type { World } from './world';
 
@@ -18,8 +20,13 @@ function triggersPhase(_world: World): void {}
 /** Team and skirmish AI (Phase 11). */
 function teamsPhase(_world: World): void {}
 
-/** Every actor's own logic, in ascending id order. */
+/**
+ * Every actor's own logic, in ascending id order. Waiting path requests are
+ * served first, up to the per-tick budget, so an order given for this tick
+ * usually starts moving this tick.
+ */
 function objectsPhase(world: World): void {
+  servePathRequests(world, planPath);
   for (const a of world.state.actors) moveActor(world, a);
 }
 
@@ -46,6 +53,8 @@ export function stepWorld(world: World): readonly SimEvent[] {
   factoriesPhase(world);
   housesPhase(world);
   victoryPhase(world);
+  // Terrain changed this tick (bridge, tree, wall): rebuild zones once.
+  flushMapChanges(world.state);
   world.state.tick++;
   return world.events;
 }

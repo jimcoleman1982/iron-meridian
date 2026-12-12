@@ -71,6 +71,21 @@
       "value": 50,
       "source": "ra1-rules",
       "note": "Self-healing units gain 1 HP per repair step only at or below this health"
+    },
+    "pathBudgetPerTick": {"value": 8, "source": "ours", "note": "A* searches served per tick; later requests wait in a queue for the next tick"},
+    "pathSearchNodeLimit": {
+      "value": 4000,
+      "source": "ours",
+      "note": "research/04 section 6: cells expanded before a search gives up and returns the best partial path; the unit asks again when it reaches the end"
+    },
+    "pathOccupiedCellPenalty": {"value": 40, "source": "ours", "note": "Extra path cost (10 is one straight cell) for a cell held by a unit that is standing still"},
+    "blockedWaitTicks": {"value": 8, "source": "ours", "note": "research/04 section 6: ticks a unit waits behind another unit before it re-paths around it"},
+    "closeEnoughLeptons": {"value": 704, "source": "ra1-rules", "note": "CloseEnough 2.75 cells: a mover blocked this near its goal stops there"},
+    "retargetRadiusCells": {"value": 64, "source": "ours", "note": "How far the spiral looks for the nearest reachable cell when the goal is unreachable"},
+    "turnWhileDrivingMaxFacing": {
+      "value": 32,
+      "source": "ours",
+      "note": "A vehicle keeps driving into the next cell while it turns when the turn is at most this many facing units (32 is 45 degrees), standing in for the original's curved track tables; larger turns stop first as the original does. 0 makes every turn stop"
     }
   },
   "flags": {

@@ -5,7 +5,7 @@ import { SimEventBus, type SimEvent } from '../../src/sim/events';
 import { hashWorldState } from '../../src/sim/hash';
 import type { GameMap } from '../../src/sim/map/types';
 import { defaultRules } from '../../src/sim/rules/load';
-import { DIAGONAL_STEP, straightLine } from '../../src/sim/systems/movement';
+import { DIAGONAL_STEP } from '../../src/sim/systems/movement';
 import { runTicks, stepWorld } from '../../src/sim/tick';
 import { createWorld, getActor, type World } from '../../src/sim/world';
 import { cellAt, mapFromAscii } from '../helpers/mapFromAscii';
@@ -109,8 +109,6 @@ describe('world, commands and the tick', () => {
   });
 
   it('moves diagonally along a straight line of cells', () => {
-    expect(straightLine(0, 0, 3, 3)).toEqual([[1, 1], [2, 2], [3, 3]]);
-    expect(straightLine(0, 0, 4, 1)).toHaveLength(4);
     const world = newWorld(mapFromAscii(OPEN));
     spawn(world, 0, 0, 96); // facing south-east
     stepWorld(world);
@@ -120,7 +118,7 @@ describe('world, commands and the tick', () => {
     expect(getActor(world.state, 1)!.pos!.cell).toBe(cellAt(world.state.map, 3, 3));
   });
 
-  it('a blocked cell stops it in front of the block', () => {
+  it('a rock in the way is driven around (card 202 A*)', () => {
     const map = mapFromAscii(`
       . . . . . . . . . . . . . . . .
       . . . . . . ^ . . . . . . . . .
@@ -129,21 +127,19 @@ describe('world, commands and the tick', () => {
     spawn(world, 1, 1);
     stepWorld(world);
     move(world, [1], 11, 1);
-    const { ticks, event } = runUntilArrived(world, 1);
-    expect(event.blocked).toBe(true);
-    expect(event.cell).toBe(cellAt(map, 5, 1));
-    expect(ticks).toBe(driveTicks(4, 80));
+    const { event } = runUntilArrived(world, 1);
+    expect(event).toMatchObject({ blocked: false, cell: cellAt(map, 11, 1) });
     expect(getActor(world.state, 1)!.mobile!.dest).toBe(-1);
   });
 
-  it('a cell held by another unit stops it too, and units never share a cell', () => {
+  it('a unit standing in the way is driven around, and units never share a cell', () => {
     const world = newWorld(mapFromAscii(OPEN));
     spawn(world, 1, 1);
     spawn(world, 6, 1);
     stepWorld(world);
     move(world, [1], 11, 1);
     const { event } = runUntilArrived(world, 1);
-    expect(event).toMatchObject({ blocked: true, cell: cellAt(world.state.map, 5, 1) });
+    expect(event).toMatchObject({ blocked: false, cell: cellAt(world.state.map, 11, 1) });
     expect(world.state.vehicleAt[cellAt(world.state.map, 6, 1)]).toBe(2);
   });
 

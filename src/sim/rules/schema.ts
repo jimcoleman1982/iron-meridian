@@ -517,6 +517,13 @@ export const RulesSchema = v.strictObject({
     advisorCooldownTicks: ConstantSchema,
     twoShooterRearmTicks: ConstantSchema,
     selfHealThresholdPercent: ConstantSchema,
+    pathBudgetPerTick: ConstantSchema,
+    pathSearchNodeLimit: ConstantSchema,
+    pathOccupiedCellPenalty: ConstantSchema,
+    blockedWaitTicks: ConstantSchema,
+    closeEnoughLeptons: ConstantSchema,
+    retargetRadiusCells: ConstantSchema,
+    turnWhileDrivingMaxFacing: ConstantSchema,
   }),
   flags: v.strictObject({
     buildQueue: FlagSchema,

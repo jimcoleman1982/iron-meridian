@@ -29,10 +29,15 @@ describe('simulation lint fences', () => {
   });
 
   it('bans browser-side imports in the sim', async () => {
-    for (const spec of ['../render/renderer', '../../ui/sidebar', '../input/mouse', 'pixi.js', 'node:fs']) {
+    for (const spec of ['../render/renderer', '../../ui/sidebar', '../input/mouse', 'pixi.js', 'node:fs', 'path', 'fs']) {
       const ids = await ruleIds(`import { x } from '${spec}';\nexport const y = x;\n`, 'src/sim/systems/probe.ts');
       expect(ids, spec).toContain('no-restricted-imports');
     }
+  });
+
+  it('lets the sim import its own path folder', async () => {
+    const ids = await ruleIds("import { findPath } from '../path/astar';\nexport const f = findPath;\n", 'src/sim/systems/probe.ts');
+    expect(ids).not.toContain('no-restricted-imports');
   });
 
   it('allows the same code outside the fence', async () => {

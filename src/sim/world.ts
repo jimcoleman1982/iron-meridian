@@ -6,6 +6,7 @@
 import { createRng } from '../core/rng';
 import type { ActorId, PlayerId } from '../core/ids';
 import { NO_ACTOR } from '../core/ids';
+import { createCellLayers, initCellLayers } from './map/cells';
 import type { GameMap } from './map/types';
 import type { Rules } from './rules/load';
 import { compareScheduled, type CommandInput, type ScheduledCommand } from './commands';
@@ -44,18 +45,22 @@ export interface WorldSetup {
 export function createWorldState(setup: WorldSetup): WorldState {
   const { map } = setup;
   const players: PlayerState[] = setup.players.map((p, id) => ({ id, faction: p.faction, credits: p.credits, ore: 0 }));
-  return {
+  const state: WorldState = {
     version: 1,
     tick: 0,
     rng: createRng(setup.seed),
     map,
-    vehicleAt: new Int32Array(map.w * map.h),
+    ...createCellLayers(map.w * map.h),
+    zonesDirty: false,
+    pathQueue: [],
     players,
     actors: [],
     nextId: 1,
     nextSeq: 0,
     pending: [],
   };
+  initCellLayers(state, setup.rules);
+  return state;
 }
 
 /** Wraps an existing state (a new game or, later, a loaded save) as a World. */

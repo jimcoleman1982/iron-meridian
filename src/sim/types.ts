@@ -36,10 +36,21 @@ export interface Health {
 export interface Mobile {
   /** Map movement class (LOCO code). */
   loco: number;
-  /** Goal cell, -1 when idle. */
+  /**
+   * Goal cell, -1 when idle. When the cell asked for cannot be reached this
+   * is the nearest reachable cell the pathfinder picked instead.
+   */
   dest: number;
   /** Remaining cells to visit, the next one last (pop from the end). */
   path: number[];
+  /** True while a path request waits in the queue (state.pathQueue). */
+  pathPending: boolean;
+  /** True when the path stops short of dest (search limit); the unit asks again at its end. */
+  partial: boolean;
+  /** Ticks spent waiting behind another unit for the next cell. */
+  blockedTicks: number;
+  /** Cell the next search treats as blocked (the unit it gave up waiting for), -1 for none. */
+  avoid: number;
   /** Claimed cell being driven into, -1 when standing on a cell center. */
   nextCell: number;
   /** Leptons travelled from the current cell center toward nextCell's center. */
@@ -48,6 +59,12 @@ export interface Mobile {
   stepLength: number;
   /** Speed remainder carried between ticks, in 1/256 leptons (0..255). */
   sub: number;
+}
+
+/** A queued path search (src/sim/path/pathQueue.ts). */
+export interface PathRequest {
+  id: ActorId;
+  tick: number;
 }
 
 /** One thing in the world. Optional components mark what it can do. */
@@ -84,12 +101,35 @@ export interface WorldState {
   tick: number;
   rng: RngState;
   map: GameMap;
+  // ---- Per-cell layers, indexed by cell (y * map.w + x). Land is map.land. ----
   /**
    * Vehicle occupancy and reservation per cell: the id of the actor that
-   * holds or has claimed the cell, 0 when free. Card 202 adds the building
-   * and infantry spot layers beside it.
+   * holds or has claimed the cell, 0 (NO_ACTOR) when free.
    */
   vehicleAt: Int32Array;
+  /** Building covering each cell (its footprint), 0 when none. Filled from card 401. */
+  buildingAt: Int32Array;
+  /**
+   * Infantry per sub-cell spot: `infantrySpots[cell * 5 + spot]` holds an
+   * actor id, 0 when the spot is free. Spot order: center, top left, top
+   * right, bottom left, bottom right (research/02 section 5.5). Card 203
+   * fills it.
+   */
+  infantrySpots: Int32Array;
+  /** OVERLAY code per cell: ore, gems, wall or crate (src/sim/map/cells.ts). */
+  overlay: Uint8Array;
+  /** For a wall, the structure index of its type; for a crate, the crate kind. */
+  overlayType: Uint8Array;
+  /** Wall damage level, 0 undamaged. Ore and gem stages stay in map.resStage. */
+  overlayLevel: Uint8Array;
+  /** SMUDGE code per cell: bib or crater. */
+  smudge: Uint8Array;
+  /** Crater size or bib piece. */
+  smudgeLevel: Uint8Array;
+  /** Set by markCellChanged; zones are rebuilt at the end of the tick. */
+  zonesDirty: boolean;
+  /** Waiting path requests in service order (request tick, then actor id). */
+  pathQueue: PathRequest[];
   players: PlayerState[];
   actors: Actor[];
   nextId: ActorId;

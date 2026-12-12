@@ -5,6 +5,10 @@ import tseslint from 'typescript-eslint';
 /** Folders the headless simulation (src/sim, src/core) may never import. */
 const BROWSER_SIDE_FOLDERS = ['render', 'ui', 'input', 'audio', 'game', 'nl'];
 
+/** Node built-in modules by bare name, banned in the sim. */
+const NODE_BUILTINS = ['fs', 'path', 'os', 'child_process'];
+const NODE_MESSAGE = 'src/sim and src/core must run in any JS environment; no Node built-ins.';
+
 /** Float trig, float roots and clocks: results or values differ between machines. */
 const BANNED_MATH = ['random', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'sqrt', 'cbrt', 'hypot', 'exp', 'log', 'pow'];
 
@@ -64,6 +68,9 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
+          // Bare Node module names are matched exactly, so the sim's own
+          // src/sim/path folder is not mistaken for the "path" module.
+          paths: NODE_BUILTINS.map((name) => ({ name, message: NODE_MESSAGE })),
           patterns: [
             {
               group: BROWSER_SIDE_FOLDERS.flatMap((f) => [`**/${f}`, `**/${f}/**`]),
@@ -74,8 +81,8 @@ export default tseslint.config(
               message: 'src/sim and src/core may not import the renderer.',
             },
             {
-              group: ['node:*', 'fs', 'path', 'os', 'child_process'],
-              message: 'src/sim and src/core must run in any JS environment; no Node built-ins.',
+              group: ['node:*'],
+              message: NODE_MESSAGE,
             },
           ],
         },
