@@ -8,6 +8,7 @@
  * Later cards add attack, guard, stop, produce, place, sell and the rest.
  */
 import type { ActorId, PlayerId } from '../core/ids';
+import type { DamageOverride } from './rules/schema';
 
 export type Command =
   /** Puts a unit on the map. Scenario setup and tests; the player bar will not offer it. */
@@ -19,7 +20,14 @@ export type Command =
    * from `cell`, so a group spreads out at the goal. What a left click on
    * the ground sends.
    */
-  | { t: 'moveGroup'; ids: ActorId[]; cell: number };
+  | { t: 'moveGroup'; ids: ActorId[]; cell: number }
+  /**
+   * Debug only (card 301): one hit on one actor through applyDamage. The sim
+   * refuses it unless the rules have `debugCommands` on, which only tests
+   * and debug builds do. `distance` defaults to 0 (a direct hit), `source`
+   * to none, `override` to none.
+   */
+  | { t: 'damage'; id: ActorId; amount: number; warhead: string; distance?: number; source?: ActorId; override?: DamageOverride };
 
 export type CommandType = Command['t'];
 

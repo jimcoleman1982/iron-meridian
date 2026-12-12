@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTOR_HASH_COVERAGE, hashWorldState, MAP_HASH_COVERAGE, STATE_HASH_COVERAGE } from '../../src/sim/hash';
+import { ACTOR_HASH_COVERAGE, hashWorldState, MAP_HASH_COVERAGE, PLAYER_HASH_COVERAGE, STATE_HASH_COVERAGE } from '../../src/sim/hash';
 import { defaultRules } from '../../src/sim/rules/load';
 import { deserialize, packArray, SaveError, serialize, unpackArray, type SaveBlob } from '../../src/sim/serialize';
 import { stepWorld } from '../../src/sim/tick';
@@ -182,6 +182,16 @@ describe('hash coverage', () => {
       else if (key === 'pathQueue') s.pathQueue.push({ id: 1, tick: s.tick });
       else bump(s as unknown as Record<string, unknown>, key);
       expect(hashWorldState(s), key).not.toBe(baseHash);
+    }
+  });
+
+  it('every hashed player field', () => {
+    for (const [key, how] of Object.entries(PLAYER_HASH_COVERAGE)) {
+      if (how !== 'hashed') continue;
+      const s = fresh();
+      if (key === 'id') s.players.push({ ...s.players[s.players.length - 1]!, id: s.players.length });
+      else bump(s.players[0] as unknown as Record<string, unknown>, key);
+      expect(hashWorldState(s), `players.${key}`).not.toBe(baseHash);
     }
   });
 

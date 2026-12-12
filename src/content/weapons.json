@@ -101,11 +101,12 @@
     "projectile": "dog_leap",
     "speed": 20,
     "warhead": "organic",
+    "damageOverride": "victimHp",
     "targets": ["ground"],
     "tags": ["melee", "anti_infantry"],
     "voiceAliases": ["bite", "jaws"],
     "source": "ra1-rules",
-    "note": "The bite kills its target outright; bystanders take nothing."
+    "note": "The bite kills its target outright; bystanders take nothing. damageOverride victimHp is the research/02 section 3.4 rule (ra1-code)."
   },
   {
     "id": "sidearm_pistol",

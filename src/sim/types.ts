@@ -26,8 +26,15 @@ export interface Position {
    * hold the whole cell through `WorldState.vehicleAt`.
    */
   spot?: number;
+  /**
+   * Leptons above the ground: 0 for everything on the ground or water.
+   * Flying aircraft (card 801) set it; a target with height above 0 takes
+   * half damage and is not hit by ground explosions (card 301).
+   */
+  height: number;
 }
 
+/** Hit points (card 301). Every actor has one, filled from its def's hp at spawn. */
 export interface Health {
   hp: number;
   max: number;
@@ -90,6 +97,13 @@ export interface Actor {
   facing?: number;
   health?: Health;
   mobile?: Mobile;
+  /**
+   * Set when the actor is destroyed (hp reached 0). It stays in the list,
+   * ignored by every system, until the end of the tick, when it is removed
+   * from occupancy and from the actor list (src/sim/systems/damage.ts).
+   * Never present between ticks. Death effects are card 304.
+   */
+  dead?: true;
 }
 
 export interface PlayerState {
@@ -99,6 +113,14 @@ export interface PlayerState {
   credits: number;
   /** Stored ore, the capped money pool (card 404). */
   ore: number;
+  /**
+   * House damage bias in percent, 100 normal (research/02 section 3.4):
+   * damage this player's units deal is multiplied by it. Country and
+   * difficulty values are set by later cards.
+   */
+  firepowerPercent: number;
+  /** House armor bias in percent, 100 normal: damage this player's units take is divided by it. */
+  armorPercent: number;
 }
 
 /**

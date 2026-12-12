@@ -44,7 +44,14 @@ export interface WorldSetup {
 
 export function createWorldState(setup: WorldSetup): WorldState {
   const { map } = setup;
-  const players: PlayerState[] = setup.players.map((p, id) => ({ id, faction: p.faction, credits: p.credits, ore: 0 }));
+  const players: PlayerState[] = setup.players.map((p, id) => ({
+    id,
+    faction: p.faction,
+    credits: p.credits,
+    ore: 0,
+    firepowerPercent: 100,
+    armorPercent: 100,
+  }));
   const state: WorldState = {
     version: 1,
     tick: 0,

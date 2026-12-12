@@ -10,6 +10,7 @@
 import { flushMapChanges } from './map/cells';
 import { servePathRequests } from './path/pathQueue';
 import { applyCommands } from './systems/orders';
+import { removeDeadActors } from './systems/damage';
 import { moveActor, planPath } from './systems/movement';
 import type { SimEvent } from './events';
 import type { World } from './world';
@@ -27,7 +28,7 @@ function teamsPhase(_world: World): void {}
  */
 function objectsPhase(world: World): void {
   servePathRequests(world, planPath);
-  for (const a of world.state.actors) moveActor(world, a);
+  for (const a of world.state.actors) if (!a.dead) moveActor(world, a);
 }
 
 /** Ore growth and spread (card 404). */
@@ -53,6 +54,8 @@ export function stepWorld(world: World): readonly SimEvent[] {
   factoriesPhase(world);
   housesPhase(world);
   victoryPhase(world);
+  // Actors destroyed this tick leave occupancy and the actor list (card 301; death effects are card 304).
+  removeDeadActors(world);
   // Terrain changed this tick (bridge, tree, wall): rebuild zones once.
   flushMapChanges(world.state);
   world.state.tick++;

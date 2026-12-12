@@ -115,6 +115,7 @@ export interface Rules {
   readonly unitById: Readonly<Record<string, UnitRules>>;
   readonly structureById: Readonly<Record<string, StructureRules>>;
   readonly weaponById: Readonly<Record<string, WeaponRules>>;
+  readonly warheadById: Readonly<Record<string, Indexed<WarheadDef>>>;
   readonly constants: RuleConstants;
   readonly flags: RuleFlags;
   /** The validated rules.json, with sources and notes, for reviewers and the UI. */
@@ -198,6 +199,7 @@ export function loadRules(raw: RawContent): Rules {
     minRangeLeptons: cellsToLeptons(w.minRange),
   }));
   const indexed = <T>(list: readonly T[]): Indexed<T>[] => list.map((d, index) => ({ ...d, index }));
+  const warheads = indexed(c.warheads);
 
   const constants = {} as Record<string, number>;
   for (const [key, entry] of Object.entries(c.rules.constants)) constants[key] = entry.value;
@@ -210,11 +212,12 @@ export function loadRules(raw: RawContent): Rules {
     structures,
     weapons,
     projectiles: indexed(c.projectiles),
-    warheads: indexed(c.warheads),
+    warheads,
     terrain: indexed(c.terrain),
     unitById: byId(units),
     structureById: byId(structures),
     weaponById: byId(weapons),
+    warheadById: byId(warheads),
     constants: constants as RuleConstants,
     flags: flags as RuleFlags,
     raw: c.rules,

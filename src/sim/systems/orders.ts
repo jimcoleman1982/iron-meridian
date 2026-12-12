@@ -11,7 +11,9 @@ import { spreadDestinations, type CellRoom, type DestUnit } from '../path/groupD
 import type { Command, ScheduledCommand } from '../commands';
 import type { Actor } from '../types';
 import type { World } from '../world';
+import { DAMAGE_OVERRIDES } from '../rules/schema';
 import { addActor, getActor } from '../world';
+import { applyDamage } from './damage';
 import { isInfantry, orderMove } from './movement';
 
 function inGrid(world: World, cell: number): boolean {
@@ -54,6 +56,7 @@ function spawn(world: World, cmd: Extract<Command, { t: 'spawn' }>): void {
       y: spotLeptonY(w, cmd.cell, spot),
       cell: cmd.cell,
       ...(infantry ? { spot } : {}),
+      height: 0,
     },
     facing: normFacing(Number.isInteger(cmd.facing) ? (cmd.facing ?? 0) : 0),
     health: { hp: def.hp, max: def.hp },
@@ -85,7 +88,7 @@ function move(world: World, player: number, cmd: Extract<Command, { t: 'move' }>
   const ids = [...new Set(cmd.ids)].filter((id) => Number.isInteger(id)).sort((a, b) => a - b);
   for (const id of ids) {
     const a = getActor(world.state, id);
-    if (!a || a.owner !== player || !a.mobile) continue;
+    if (!a || a.dead || a.owner !== player || !a.mobile) continue;
     orderMove(world, a, cmd.cell);
   }
 }
@@ -104,7 +107,7 @@ function moveGroup(world: World, player: number, cmd: Extract<Command, { t: 'mov
   const movers: Actor[] = [];
   for (const id of ids) {
     const a = getActor(state, id);
-    if (a && a.owner === player && a.mobile && a.pos) movers.push(a);
+    if (a && !a.dead && a.owner === player && a.mobile && a.pos) movers.push(a);
   }
   if (movers.length === 0) return;
   const inGroup = new Set(movers.map((a) => a.id));
@@ -147,6 +150,20 @@ function cellRoom(world: World, player: number, inGroup: ReadonlySet<number>, ce
   return { vehicle: others === 0, infantry: INFANTRY_SPOTS - others };
 }
 
+const isOverride = (v: unknown): v is (typeof DAMAGE_OVERRIDES)[number] => (DAMAGE_OVERRIDES as readonly unknown[]).includes(v);
+
+/** The debug damage command: refused unless the rules allow debug commands. */
+function debugDamage(world: World, cmd: Extract<Command, { t: 'damage' }>): void {
+  if (!world.rules.flags.debugCommands) return;
+  const distance = cmd.distance ?? 0;
+  const override = cmd.override ?? 'none';
+  const source = cmd.source ?? null;
+  if (!Number.isInteger(cmd.id) || !Number.isInteger(cmd.amount) || !Number.isInteger(distance) || distance < 0) return;
+  if (source !== null && !Number.isInteger(source)) return;
+  if (typeof cmd.warhead !== 'string' || !world.rules.warheadById[cmd.warhead] || !isOverride(override)) return;
+  applyDamage(world, cmd.id, cmd.amount, cmd.warhead, source, distance, override);
+}
+
 export function executeCommand(world: World, sc: ScheduledCommand): void {
   const cmd = sc.cmd;
   switch (cmd.t) {
@@ -158,6 +175,9 @@ export function executeCommand(world: World, sc: ScheduledCommand): void {
       break;
     case 'moveGroup':
       moveGroup(world, sc.player, cmd);
+      break;
+    case 'damage':
+      debugDamage(world, cmd);
       break;
   }
 }

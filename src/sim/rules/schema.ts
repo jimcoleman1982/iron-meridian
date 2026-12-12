@@ -36,6 +36,16 @@ export const FACTION_SIDES = ['west', 'east'] as const;
  */
 export const TARGET_LAYERS = ['ground', 'air', 'naval', 'submerged'] as const;
 export const DIFFICULTIES = ['easy', 'normal', 'hard'] as const;
+/**
+ * Damage overrides (research/10 "What this means" item 4): steps that replace
+ * the armor table and falloff. victimHp is the dog bite (the bitten target
+ * dies, bystanders take nothing), buildingHp the commando charge, chronoKill
+ * an infantry unit sent through the chrono device, curtainZero a target under
+ * the invulnerability field. See src/sim/systems/damage.ts.
+ */
+export const DAMAGE_OVERRIDES = ['none', 'victimHp', 'buildingHp', 'chronoKill', 'curtainZero'] as const;
+export type DamageOverride = (typeof DAMAGE_OVERRIDES)[number];
+export type ArmorClass = (typeof ARMOR_CLASSES)[number];
 /** Support powers a structure can grant (research/10 section 3). */
 export const SUPPORT_POWERS = [
   'nuke',
@@ -381,6 +391,8 @@ export const WeaponSchema = v.strictObject({
   warhead: IdSchema,
   /** Above 1 makes the owner a two-shooter. */
   burst: v.optional(PosInt, 1),
+  /** Replaces the armor table and falloff for this weapon's hits (dog bite: victimHp). */
+  damageOverride: v.optional(v.picklist(DAMAGE_OVERRIDES), 'none'),
   /** Layers this weapon may fire at. Must agree with antiAir, antiSub and the projectile flags. */
   targets: v.optional(v.pipe(v.array(v.picklist(TARGET_LAYERS)), v.minLength(1))),
   /** Can hit flying aircraft. */
@@ -544,6 +556,8 @@ export const RulesSchema = v.strictObject({
     westFixedWingAndAirfieldPowers: FlagSchema,
     transportHeliBuildable: FlagSchema,
     aircraftRevealShroud: FlagSchema,
+    /** Accepts debug commands (the damage command). False in shipped content; tests and debug builds turn it on. */
+    debugCommands: FlagSchema,
     /** Skirmish starting credits. */
     defaultCredits: IntSettingSchema,
     /** Difficulties at which the AI sees the whole map. */

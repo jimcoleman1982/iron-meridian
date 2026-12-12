@@ -20,8 +20,10 @@ export type SimEvent =
   | (At & { kind: 'spawned'; id: ActorId; defId: string; owner: PlayerId; cell: number })
   /** A move order ended: the unit reached its goal, or stopped in front of a blocked cell. */
   | (At & { kind: 'moveArrived'; id: ActorId; cell: number; blocked: boolean })
+  /** Hit points removed by one hit (card 301). attacker is 0 (NO_ACTOR) when no actor caused it. */
   | (At & { kind: 'damaged'; victim: ActorId; attacker: ActorId; amount: number })
-  | (At & { kind: 'destroyed'; id: ActorId; killer: ActorId })
+  /** The victim reached 0 HP; it leaves the actor list at the end of the tick. attacker as for damaged. */
+  | (At & { kind: 'destroyed'; victim: ActorId; attacker: ActorId })
   | (At & { kind: 'unitProduced'; id: ActorId; owner: PlayerId; defId: string })
   /** A structure finished building and waits for placement. */
   | (At & { kind: 'structureReady'; owner: PlayerId; defId: string })

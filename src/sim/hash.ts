@@ -18,7 +18,7 @@
 import { fnvBigInt, fnvBool, fnvInit, fnvInt, type Fnv } from '../core/hash';
 import type { RngState } from '../core/rng';
 import type { GameMap } from './map/types';
-import type { Actor, Health, Mobile, Position, WorldState } from './types';
+import type { Actor, Health, Mobile, PlayerState, Position, WorldState } from './types';
 
 /**
  * How the hash treats a field:
@@ -91,6 +91,20 @@ export const MAP_HASH_COVERAGE: { readonly [K in keyof GameMap]-?: HashCoverage 
 };
 
 /**
+ * Every PlayerState field. Adding one to PlayerState fails the typecheck
+ * here until it is listed (card 301 added the two house biases).
+ */
+export const PLAYER_HASH_COVERAGE: { readonly [K in keyof PlayerState]-?: HashCoverage } = {
+  id: 'hashed',
+  // Fixed at setup from the map's starts (a replay rebuilds it the same way); never changed by play.
+  faction: 'static',
+  credits: 'hashed',
+  ore: 'hashed',
+  firepowerPercent: 'hashed',
+  armorPercent: 'hashed',
+};
+
+/**
  * Every actor field and every field of every component. Adding a field to
  * Actor, Position, Health or Mobile fails the typecheck here until it is
  * listed. Leaf fields marked hashed are checked by the serialize tests.
@@ -102,8 +116,19 @@ export const ACTOR_HASH_COVERAGE: {
   readonly mobile: { readonly [K in keyof Mobile]-?: HashCoverage };
 } = {
   // defId names the same def as typeIndex.
-  actor: { id: 'hashed', defId: 'derived', typeIndex: 'hashed', owner: 'hashed', pos: 'component', facing: 'hashed', health: 'component', mobile: 'component' },
-  pos: { x: 'hashed', y: 'hashed', cell: 'hashed', spot: 'hashed' },
+  // dead is never present between ticks (removed at the end of the tick it was set), and hp 0 says the same.
+  actor: {
+    id: 'hashed',
+    defId: 'derived',
+    typeIndex: 'hashed',
+    owner: 'hashed',
+    pos: 'component',
+    facing: 'hashed',
+    health: 'component',
+    mobile: 'component',
+    dead: 'derived',
+  },
+  pos: { x: 'hashed', y: 'hashed', cell: 'hashed', spot: 'hashed', height: 'hashed' },
   health: { hp: 'hashed', max: 'hashed' },
   mobile: {
     // The locomotor is fixed by the def (typeIndex) today; hashed anyway in case a later card changes it.
@@ -124,7 +149,7 @@ export const ACTOR_HASH_COVERAGE: {
 };
 
 /** Actor fields mixed into the hash, in this order. */
-export const ACTOR_HASH_FIELDS = ['id', 'typeIndex', 'owner', 'x', 'y', 'cell', 'spot', 'facing', 'hp', 'maxHp'] as const;
+export const ACTOR_HASH_FIELDS = ['id', 'typeIndex', 'owner', 'x', 'y', 'cell', 'spot', 'height', 'facing', 'hp', 'maxHp'] as const;
 
 export type HashedActorField = (typeof ACTOR_HASH_FIELDS)[number];
 
@@ -158,6 +183,9 @@ export interface HashablePlayer {
   readonly credits: number;
   /** Stored ore, the capped money pool. */
   readonly ore: number;
+  /** House biases in percent (card 301). */
+  readonly firepowerPercent: number;
+  readonly armorPercent: number;
 }
 
 export interface HashableWorld {
@@ -207,6 +235,8 @@ export function hashWorld(w: HashableWorld): number {
     h = fnvInt(h, p.id);
     h = fnvBigInt(h, p.credits);
     h = fnvBigInt(h, p.ore);
+    h = fnvInt(h, p.firepowerPercent);
+    h = fnvInt(h, p.armorPercent);
   }
 
   h = fnvInt(h, w.actors.length);
@@ -254,6 +284,7 @@ export function hashableActor(a: Actor): HashableActor {
     cell: a.pos?.cell ?? -1,
     // Infantry spot; -1 for vehicles and actors without a position.
     spot: a.pos?.spot ?? -1,
+    height: a.pos?.height ?? 0,
     facing: a.facing ?? 0,
     hp: a.health?.hp ?? 0,
     maxHp: a.health?.max ?? 0,

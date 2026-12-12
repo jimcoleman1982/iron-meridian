@@ -118,6 +118,11 @@
       "note": "card 4: buildable at the helipad for both sides at tech level 11"
     },
     "aircraftRevealShroud": {"value": false, "source": "ra1-code"},
+    "debugCommands": {
+      "value": false,
+      "source": "ours",
+      "note": "card 301: the sim refuses debug commands (such as damage) unless this is true; tests and debug builds load the rules with it on"
+    },
     "defaultCredits": {
       "value": 10000,
       "source": "ra1-rules",

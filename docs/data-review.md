@@ -209,6 +209,8 @@ The land type speed table follows research/02 section 5.3; where research/07 dis
 ## Rules and flags
 
 `src/content/rules.json` holds the global constants and the card 4 flags, each with its own `source` and, where useful, a `note`. Constants come from research/01 (economy, build time, power, placement, repair, sell), research/02 (combat, movement), research/03 (capture), research/05 (AI rhythm), research/06 (advisor) and research/08 (pad reload). The adjacency distance (2 cells) follows research/01 section 4.2; its note explains the research/12 reading of the same INI default.
+Card 301 added the `debugCommands` flag (ours, false in shipped content; tests and debug builds turn it on so the sim accepts the debug damage command) and the weapon field `damageOverride` (default `none`; `dog_bite` is `victimHp`, the research/02 section 3.4 rule).
+
 ## Values not found, or ours
 
 Nothing was invented silently. Each item below is either left out of the data or carries a `note` on its row saying the value is ours.
@@ -218,7 +220,7 @@ Nothing was invented silently. Each item below is either left out of the data or
 3. **Crewed vehicles.** The research confirms `crewed` only for the light and medium tank (yes) and the APC (no). Every other vehicle is left at the default (false). Card 304 should check the rest before survivors are built.
 4. **Explosion animation per warhead.** The optional `explosion` field is not in the research; left out of every warhead.
 5. **Mines and barrels.** Armor (set to `none`), barrel blast damage (left out) and mine cost (0, since mines are laid, not bought) are ours.
-6. **Walls.** HP 1 and armor `concrete` are placeholders (walls become map overlays, research/03 section 1a). `remap: false` and `anchorsBase: false` are ours. Whether a wall can be sold is not in the research; left at the default.
+6. **Walls.** HP 1 and armor `concrete` are placeholders (walls become map overlays, research/03 section 1a). Card 301 damages walls through the same formula against `concrete` (as the card asks) and uses `pointsPerLevel` as the durability, not HP; research/02 section 3.3 says the original hands walls the raw weapon strength, so armor piercing (50% against concrete) and the nuke wear walls down half as fast here. `remap: false` and `anchorsBase: false` are ours. Whether a wall can be sold is not in the research; left at the default.
 7. **Facings.** Aircraft use 32 (our art choice). Ships use 8 and the transport ship 1, per research/08 section 4.2.
 8. **Forward command station** crew count is not given; it has no `crewed` flag.
 9. **Mobile gap radius** 3 cells approximates the original fixed 31-cell blob (research/10 section 2.3).

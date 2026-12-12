@@ -61,7 +61,7 @@ describe('world, commands and the tick', () => {
     const events = stepWorld(world);
     expect(events).toEqual([{ kind: 'spawned', tick: 0, id: 1, defId: 'medium_tank', owner: 0, cell: cellAt(world.state.map, 2, 1) }]);
     const a = getActor(world.state, 1)!;
-    expect(a.pos).toEqual({ x: cellCenterLepton(2), y: cellCenterLepton(1), cell: cellAt(world.state.map, 2, 1) });
+    expect(a.pos).toEqual({ x: cellCenterLepton(2), y: cellCenterLepton(1), cell: cellAt(world.state.map, 2, 1), height: 0 });
     expect(a.health).toEqual({ hp: TANK.hp, max: TANK.hp });
     expect(world.state.vehicleAt[a.pos!.cell]).toBe(1);
     expect(world.state.tick).toBe(1);
@@ -84,7 +84,7 @@ describe('world, commands and the tick', () => {
     expect(ticks).toBe(driveTicks(10, 80));
     expect(event.blocked).toBe(false);
     const a = getActor(world.state, 1)!;
-    expect(a.pos).toEqual({ x: cellCenterLepton(12), y: cellCenterLepton(1), cell: cellAt(world.state.map, 12, 1) });
+    expect(a.pos).toEqual({ x: cellCenterLepton(12), y: cellCenterLepton(1), cell: cellAt(world.state.map, 12, 1), height: 0 });
     expect(a.mobile!.dest).toBe(-1);
     // The old cell is free, the new one held.
     expect(world.state.vehicleAt[cellAt(world.state.map, 2, 1)]).toBe(0);

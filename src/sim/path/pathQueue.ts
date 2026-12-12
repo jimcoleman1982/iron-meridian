@@ -41,7 +41,7 @@ export function servePathRequests(world: World, plan: (world: World, a: Actor) =
   while (used < q.length && budget > 0) {
     const req = q[used++]!;
     const a = getActor(state, req.id);
-    if (!a?.mobile?.pathPending) continue;
+    if (!a?.mobile?.pathPending || a.dead) continue;
     a.mobile.pathPending = false;
     plan(world, a);
     budget--;
