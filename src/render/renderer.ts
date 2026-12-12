@@ -1,0 +1,104 @@
+/**
+ * The game renderer: one PixiJS v8 application on WebGL drawing a 640 x 400
+ * logical canvas, scaled by a whole number to the window with CSS
+ * `image-rendering: pixelated` (set in index.html) and nearest sampling on
+ * every texture. Layers: world (terrain for now), sidebar, debug readout.
+ */
+import { Application, Container, Text, TextureSource, type Ticker } from 'pixi.js';
+import { CELL_PX } from '../core/fixed';
+import type { GameMap } from '../sim/map/types';
+import { ScrollInputTracker } from '../input/scrollInput';
+import { createPlaceholderAtlas, type TileAtlas } from './atlas';
+import { Camera, cameraBounds } from './camera';
+import { DebugOverlay } from './debugOverlay';
+import { SidebarPlaceholder } from './sidebar';
+import { TerrainLayer } from './terrainLayer';
+import { LOGICAL_HEIGHT, LOGICAL_WIDTH, TACTICAL_HEIGHT, TACTICAL_WIDTH, fitScreen } from './view';
+
+export class GameRenderer {
+  private readonly world = new Container();
+  private readonly sidebar = new SidebarPlaceholder();
+  private readonly debug = new DebugOverlay();
+  private readonly status: Text;
+  private readonly atlas: TileAtlas;
+  private readonly input: ScrollInputTracker;
+  private terrain: TerrainLayer | null = null;
+  private camera: Camera | null = null;
+
+  private constructor(private readonly app: Application) {
+    this.atlas = createPlaceholderAtlas();
+    this.status = new Text({ text: '', style: { fontFamily: 'monospace', fontSize: 10, fill: 0xd0d0d0, wordWrap: true, wordWrapWidth: TACTICAL_WIDTH - 16 } });
+    this.status.position.set(8, 8);
+    app.stage.addChild(this.world, this.sidebar.container, this.status, this.debug.container);
+    this.input = new ScrollInputTracker(app.canvas, (e) => {
+      if (e.code === 'F3') {
+        e.preventDefault();
+        if (!e.repeat) this.debug.toggle();
+      }
+    });
+    app.ticker.add(this.frame, this);
+  }
+
+  static async create(host: HTMLElement): Promise<GameRenderer> {
+    TextureSource.defaultOptions.scaleMode = 'nearest';
+    const app = new Application();
+    await app.init({
+      preference: 'webgl',
+      width: LOGICAL_WIDTH,
+      height: LOGICAL_HEIGHT,
+      background: 0x000000,
+      antialias: false,
+      roundPixels: true,
+      resolution: 1,
+      autoDensity: false,
+    });
+    host.appendChild(app.canvas);
+    const r = new GameRenderer(app);
+    const fit = (): void => {
+      const f = fitScreen(window.innerWidth, window.innerHeight, window.devicePixelRatio);
+      app.canvas.style.width = `${f.cssWidth}px`;
+      app.canvas.style.height = `${f.cssHeight}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    // A move between screens with different pixel ratios fires no resize.
+    window.matchMedia?.(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener?.('change', fit);
+    return r;
+  }
+
+  /** Shows a line of text over the tactical view (loading and errors). Empty hides it. */
+  setStatus(text: string): void {
+    this.status.text = text;
+    this.status.visible = text !== '';
+  }
+
+  /** Hands a loaded map to the renderer and centers the view on the first start. */
+  setMap(map: GameMap): void {
+    this.terrain?.destroy();
+    this.terrain = new TerrainLayer(this.app.renderer, map, this.atlas);
+    this.world.addChild(this.terrain.container);
+    this.sidebar.setMap(map, this.atlas);
+    this.camera = new Camera(cameraBounds(map.bounds, TACTICAL_WIDTH, TACTICAL_HEIGHT), TACTICAL_WIDTH, TACTICAL_HEIGHT);
+    const start = map.starts[0];
+    if (start) this.camera.centerOn(start.x * CELL_PX + CELL_PX / 2, start.y * CELL_PX + CELL_PX / 2);
+  }
+
+  /** Marks a changed cell for redraw on the terrain and the radar. */
+  invalidateCell(x: number, y: number): void {
+    this.terrain?.invalidateCell(x, y);
+    this.sidebar.invalidateCell(x, y);
+  }
+
+  private frame(ticker: Ticker): void {
+    const dt = ticker.deltaMS;
+    this.debug.sample(dt);
+    const cam = this.camera;
+    if (cam && this.terrain) {
+      cam.update(dt, this.input.read());
+      this.world.position.set(-cam.x, -cam.y);
+      this.terrain.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
+      this.sidebar.setView(cam.x, cam.y);
+    }
+    this.debug.update(dt, this.terrain?.stats() ?? null, cam?.x ?? 0, cam?.y ?? 0, cam?.currentInertia ?? 0);
+  }
+}
