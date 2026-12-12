@@ -12,9 +12,11 @@
  *
  * - A cell's tile depends on its 8 neighbors, so a changed cell dirties the
  *   chunks of its whole 3 x 3 neighborhood.
- * - Trees and walls are taller than a cell (they overhang the cell to the
- *   north, and 12 px east for shadows), so each chunk also draws the tall
- *   sprites of the ring of cells around it, clipped by its texture.
+ * - Trees are taller than a cell (they overhang the cell to the north, and
+ *   12 px east for shadows), so each chunk also draws the tall sprites of
+ *   the ring of cells around it, clipped by its texture. Walls are not
+ *   drawn here since card 607: the actor layer draws them from the sim's
+ *   overlay layer, so damage and destruction show at once.
  * - Water, shore, river and ford tiles animate: every ANIM_FRAME_MS the
  *   visible chunks that hold one are redrawn with the next frame.
  */
@@ -222,7 +224,7 @@ export class TerrainLayer {
     const y1 = Math.min(map.h - 1, cells.y + cells.h);
     const x0 = Math.max(0, cells.x - 1);
     const x1 = Math.min(map.w - 1, cells.x + cells.w);
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) tall.push(...tallAt(map, x, y, resolve));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) for (const t of tallAt(map, x, y, resolve)) if (t.kind !== 'wall') tall.push(t);
     for (const t of tall) if (t.shadow) put(t.shadow, t.step, (t.x - cells.x) * CELL_PX, (t.y - cells.y) * CELL_PX, SHADOW_ALPHA);
     for (const t of tall) put(t.id, t.step, (t.x - cells.x) * CELL_PX, (t.y - cells.y) * CELL_PX);
     return animated;

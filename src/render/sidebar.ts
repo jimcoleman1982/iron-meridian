@@ -2,8 +2,11 @@
  * Sidebar placeholder: a flat dark panel with the title, and a radar
  * placeholder that paints one flat color per cell and a white box for the
  * tactical view. Card 406 builds the real sidebar; card 501 adds shroud.
+ * Its text is bitmap text from the glyph sheet (card 607).
  */
-import { BufferImageSource, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
+import { BufferImageSource, Container, Graphics, Sprite, Texture } from 'pixi.js';
+import type { SpriteAtlas } from './atlas';
+import { BitmapText } from './bitmapText';
 import { CELL_PX } from '../core/fixed';
 import { RES, type GameMap } from '../sim/map/types';
 import type { TileAtlas } from './atlas';
@@ -28,7 +31,7 @@ export class SidebarPlaceholder {
     oy: number;
   } | null = null;
 
-  constructor() {
+  constructor(art: SpriteAtlas | null) {
     const panel = new Graphics()
       .rect(SIDEBAR_X, 0, SIDEBAR_WIDTH, LOGICAL_HEIGHT)
       .fill(PANEL)
@@ -36,17 +39,13 @@ export class SidebarPlaceholder {
       .fill(PANEL_EDGE)
       .rect(RADAR.x + (RADAR.w - RADAR.innerW) / 2, RADAR.y + (RADAR.h - RADAR.innerH) / 2, RADAR.innerW, RADAR.innerH)
       .fill(RADAR_BG);
-    const title = new Text({
-      text: 'IRON MERIDIAN',
-      style: { fontFamily: 'monospace', fontSize: 10, fontWeight: 'bold', fill: 0xc8ccd0, letterSpacing: 1 },
-    });
-    title.position.set(SIDEBAR_X + Math.round((SIDEBAR_WIDTH - title.width) / 2), 2);
-    const note = new Text({
-      text: 'sidebar placeholder',
-      style: { fontFamily: 'monospace', fontSize: 8, fill: 0x6c7278 },
-    });
-    note.position.set(SIDEBAR_X + Math.round((SIDEBAR_WIDTH - note.width) / 2), RADAR.y + RADAR.h + 8);
-    this.container.addChild(panel, title, note, this.viewBox);
+    const title = new BitmapText(art, 'heading', 0xc8ccd0);
+    title.setText('IRON MERIDIAN');
+    title.container.position.set(SIDEBAR_X + Math.round((SIDEBAR_WIDTH - title.width) / 2), 3);
+    const note = new BitmapText(art, 'm5x7', 0x6c7278);
+    note.setText('sidebar placeholder');
+    note.container.position.set(SIDEBAR_X + Math.round((SIDEBAR_WIDTH - note.width) / 2), RADAR.y + RADAR.h + 8);
+    this.container.addChild(panel, title.container, note.container, this.viewBox);
   }
 
   setMap(map: GameMap, atlas: TileAtlas): void {

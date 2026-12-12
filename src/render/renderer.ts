@@ -6,17 +6,27 @@
  * marks (card 401), the F4 path overlay, actors with structures under the
  * units, death effects, the structure placement ghost (card 401), then
  * selection marks and health bars), sidebar, debug readout.
+ *
+ * Card 607: everything in the world is drawn from the sprite atlas, loaded
+ * before the renderer starts (`loadGameAtlas`): one shadow pass per frame
+ * (shadowLayer.ts) under the actors, effects from sim events
+ * (`simEvent`), the shroud drawing routine over the actors, HUD marks
+ * from the HUD sprites, and HUD text in the m5x7 bitmap font. The F3
+ * readout counts the sprites drawn each frame.
  */
 import { Application, Container, Text, TextureSource, type Ticker } from 'pixi.js';
 import { CELL_PX } from '../core/fixed';
+import type { SimEvent } from '../sim/events';
 import type { GameMap } from '../sim/map/types';
 import type { WorldState } from '../sim/types';
 import type { Rules } from '../sim/rules/load';
 import { ScrollInputTracker } from '../input/scrollInput';
 import { ActorLayer, type SelectionView } from './actorLayer';
-import { createPlaceholderAtlas, loadStructureAtlas, type TileAtlas } from './atlas';
-import { FACTION_RAMPS } from './houseColors';
+import { createPlaceholderAtlas, loadGameAtlas, type SpriteAtlas, type TileAtlas } from './atlas';
+import { BitmapText } from './bitmapText';
 import { PlacementLayer } from './placementLayer';
+import { ShadowLayer } from './shadowLayer';
+import { ShroudLayer, type RevealSource } from './shroudLayer';
 import { SmudgeLayer } from './smudgeLayer';
 import { Camera, cameraBounds } from './camera';
 import { DebugOverlay } from './debugOverlay';
@@ -29,9 +39,11 @@ import { LOGICAL_HEIGHT, LOGICAL_WIDTH, TACTICAL_HEIGHT, TACTICAL_WIDTH, fitScre
 
 export class GameRenderer {
   private readonly world = new Container();
-  private readonly sidebar = new SidebarPlaceholder();
-  private readonly debug = new DebugOverlay();
-  private readonly status: Text;
+  private readonly sidebar: SidebarPlaceholder;
+  private readonly debug: DebugOverlay;
+  private readonly shadows = new ShadowLayer(TACTICAL_WIDTH, TACTICAL_HEIGHT);
+  /** Status line in the bitmap font; a plain Text only if the glyph sheet failed to load (so load errors still show). */
+  private readonly status: BitmapText | Text;
   private readonly atlas: TileAtlas;
   private readonly input: ScrollInputTracker;
   private terrain: TerrainLayer | null = null;
@@ -40,16 +52,32 @@ export class GameRenderer {
   private effects: EffectsLayer | null = null;
   private smudges: SmudgeLayer | null = null;
   private ghost: PlacementLayer | null = null;
+  private shroud: ShroudLayer | null = null;
+  private revealSource: RevealSource | null = null;
   private paths: PathOverlay | null = null;
   private camera: Camera | null = null;
   private readonly frameHooks: ((dtMs: number) => void)[] = [];
   private readonly keyHooks: ((e: KeyboardEvent) => void)[] = [];
 
-  private constructor(private readonly app: Application) {
+  private constructor(
+    private readonly app: Application,
+    /** The game view's sprites, or null if they failed to load. */
+    readonly art: SpriteAtlas | null,
+  ) {
     this.atlas = createPlaceholderAtlas();
-    this.status = new Text({ text: '', style: { fontFamily: 'monospace', fontSize: 10, fill: 0xd0d0d0, wordWrap: true, wordWrapWidth: TACTICAL_WIDTH - 16 } });
-    this.status.position.set(8, 8);
-    app.stage.addChild(this.world, this.sidebar.container, this.status, this.debug.container);
+    this.sidebar = new SidebarPlaceholder(art);
+    this.debug = new DebugOverlay(art);
+    if (art) {
+      const status = new BitmapText(art, 'm5x7', 0xd0d0d0);
+      status.wrapWidth = TACTICAL_WIDTH - 16;
+      status.container.position.set(8, 8);
+      this.status = status;
+    } else {
+      this.status = new Text({ text: '', style: { fontFamily: 'monospace', fontSize: 10, fill: 0xd0d0d0, wordWrap: true, wordWrapWidth: TACTICAL_WIDTH - 16 } });
+      this.status.position.set(8, 8);
+    }
+    const statusView = this.status instanceof BitmapText ? this.status.container : this.status;
+    app.stage.addChild(this.world, this.sidebar.container, statusView, this.debug.container);
     this.input = new ScrollInputTracker(app.canvas, (e) => {
       if (e.code === 'F3') {
         e.preventDefault();
@@ -78,7 +106,7 @@ export class GameRenderer {
       autoDensity: false,
     });
     host.appendChild(app.canvas);
-    const r = new GameRenderer(app);
+    const r = new GameRenderer(app, await loadGameAtlas(import.meta.env.BASE_URL));
     const fit = (): void => {
       const f = fitScreen(window.innerWidth, window.innerHeight, window.devicePixelRatio);
       app.canvas.style.width = `${f.cssWidth}px`;
@@ -98,8 +126,34 @@ export class GameRenderer {
   }
 
   setStatus(text: string): void {
-    this.status.text = text;
-    this.status.visible = text !== '';
+    if (this.status instanceof BitmapText) {
+      this.status.setText(text);
+      this.status.container.visible = text !== '';
+    } else {
+      this.status.text = text;
+      this.status.visible = text !== '';
+    }
+  }
+
+  /**
+   * Where the shroud layer reads the local player's revealed cells (card
+   * 501 provides it). Null, the default, means everything is revealed.
+   * Takes effect on the next `attachWorld`; call `invalidateShroud` when
+   * the layer changes.
+   */
+  setRevealSource(source: RevealSource | null): void {
+    this.revealSource = source;
+  }
+
+  /** Recomputes the shroud edges after the revealed layer changed. */
+  invalidateShroud(): void {
+    this.shroud?.invalidate();
+  }
+
+  /** Feeds a sim event to the effects (fired, impact, destroyed) and the infantry fire anims. */
+  simEvent(e: SimEvent): void {
+    if (e.kind === 'fired') this.actors?.noteFired(e);
+    this.effects?.handle(e);
   }
 
   /** Hands a loaded map to the renderer and centers the view on the first start. */
@@ -124,31 +178,39 @@ export class GameRenderer {
     groups: GroupSource,
     rules: Rules | null = null,
     localPlayer = 0,
-  ): { actors: ActorLayer; marks: SelectionLayer; ghost: PlacementLayer } {
+  ): { actors: ActorLayer; marks: SelectionLayer; ghost: PlacementLayer; effects: EffectsLayer } {
     this.actors?.destroy();
     this.effects?.destroy();
     this.marks?.destroy();
     this.smudges?.destroy();
     this.ghost?.destroy();
+    this.shroud?.destroy();
     const wasShown = this.paths?.visible ?? false;
     this.paths?.destroy();
     this.paths = new PathOverlay(state, selection);
     if (wasShown) this.paths.toggle();
-    const actors = new ActorLayer(state, rules);
+    const art = this.art;
+    const actors = new ActorLayer(state, rules, art, this.shadows);
     this.actors = actors;
-    // Card 401: structure art in each player's house colors, shared across worlds once loaded.
-    const ramps = state.players.map((p) => FACTION_RAMPS[p.faction]).filter((r): r is string => r !== undefined);
-    void loadStructureAtlas(import.meta.env.BASE_URL, ramps).then((art) => {
-      if (this.actors === actors) actors.useStructureArt(art);
-    });
-    this.effects = new EffectsLayer(state, actors);
+    this.effects = new EffectsLayer(state, actors, rules, art);
     this.smudges = new SmudgeLayer(state);
-    this.ghost = new PlacementLayer(state, rules, localPlayer);
-    this.marks = new SelectionLayer(state, selection, groups, (id, x, y) => actors.drawPosition(id, x, y), rules);
+    this.ghost = new PlacementLayer(state, rules, localPlayer, art);
+    this.shroud = new ShroudLayer(state.map.w, state.map.h, art, this.revealSource);
+    this.marks = new SelectionLayer(state, selection, groups, (id, x, y) => actors.drawPosition(id, x, y), rules, art);
     // Smudges (card 401) lie on the terrain; the path and zone overlay (F4) sits between the terrain and the units;
-    // death effects (card 304) above the units, then the placement ghost (card 401) and the selection marks.
-    this.world.addChild(this.smudges.container, this.paths.container, this.actors.container, this.effects.container, this.ghost.container, this.marks.container);
-    return { actors, marks: this.marks, ghost: this.ghost };
+    // then the shadows of everything (card 607), the actors, effects, the placement ghost (card 401), the shroud
+    // over all of the world, and the selection marks on top.
+    this.world.addChild(
+      this.smudges.container,
+      this.paths.container,
+      this.shadows.container,
+      this.actors.container,
+      this.effects.container,
+      this.ghost.container,
+      this.shroud.container,
+      this.marks.container,
+    );
+    return { actors, marks: this.marks, ghost: this.ghost, effects: this.effects };
   }
 
   /** Centers the tactical view on a world pixel (control group recall). */
@@ -200,12 +262,32 @@ export class GameRenderer {
       this.terrain.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.smudges?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.paths?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
+      this.shadows.begin();
       this.actors?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
+      this.shadows.end(this.app.renderer, cam.x, cam.y);
       this.effects?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.ghost?.update();
+      this.shroud?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.marks?.update();
       this.sidebar.setView(cam.x, cam.y);
     }
-    this.debug.update(dt, this.terrain?.stats() ?? null, cam?.x ?? 0, cam?.y ?? 0, cam?.currentInertia ?? 0);
+    this.debug.update(dt, this.terrain?.stats() ?? null, cam?.x ?? 0, cam?.y ?? 0, cam?.currentInertia ?? 0, this.spriteCount());
+  }
+
+  /**
+   * Sprites drawn in the world this frame: terrain chunks, smudge marks,
+   * shadows, actors, effects, the ghost, the shroud and the HUD marks.
+   */
+  spriteCount(): number {
+    return (
+      (this.terrain?.stats().visible ?? 0) +
+      (this.smudges?.spriteCount ?? 0) +
+      this.shadows.count +
+      (this.actors?.stats().sprites ?? 0) +
+      (this.effects?.spriteCount ?? 0) +
+      (this.ghost?.spriteCount ?? 0) +
+      (this.shroud?.spriteCount ?? 0) +
+      (this.marks?.spriteCount ?? 0)
+    );
   }
 }

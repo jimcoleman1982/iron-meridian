@@ -14,6 +14,38 @@ import { getActor } from './sim/world';
 /** Card 401 debug key: B starts placing this structure in the dev session (free while rules allow debug commands). */
 const DEBUG_PLACE_DEF = 'power_plant';
 
+/** Radius in cells of the `?shroud=test` stand-in sight (card 607 check, until card 501's real sight). */
+const TEST_SIGHT_CELLS = 5;
+
+/**
+ * A stand-in revealed layer for checking the shroud drawing before card 501:
+ * every cell within TEST_SIGHT_CELLS of one of the local player's actors
+ * becomes revealed and stays revealed. Browser side only; the sim never
+ * sees it.
+ */
+function testRevealSource(state: () => WorldState, player: number): () => Uint8Array {
+  let revealed: Uint8Array | null = null;
+  return () => {
+    const s = state();
+    const { w, h } = s.map;
+    if (!revealed || revealed.length !== w * h) revealed = new Uint8Array(w * h);
+    const r = TEST_SIGHT_CELLS;
+    for (const a of s.actors) {
+      if (a.owner !== player || a.dead || a.projectile || !a.pos) continue;
+      const cx = a.pos.cell % w;
+      const cy = Math.floor(a.pos.cell / w);
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const x = cx + dx;
+          const y = cy + dy;
+          if (x >= 0 && y >= 0 && x < w && y < h && dx * dx + dy * dy <= r * r) revealed[y * w + x] = 1;
+        }
+      }
+    }
+    return revealed;
+  };
+}
+
 /** How long a one-line notice (saved, loaded, exported) stays up. */
 const NOTICE_MS = 2000;
 
@@ -44,6 +76,9 @@ async function boot(): Promise<void> {
     const placement = new Placement();
     const mouse = new MouseOrders(renderer.canvas, renderer, game, selection, placement);
     let actors: ActorLayer;
+    // Card 607: ?shroud=test draws the shroud over a stand-in reveal around the local player's units.
+    const shroudTest = new URLSearchParams(window.location.search).get('shroud') === 'test';
+    if (shroudTest) renderer.setRevealSource(testRevealSource(() => game.world.state, game.localPlayer));
     // New layers for a world: a fresh actor layer also means fresh interpolation state.
     const attach = (state: WorldState): void => {
       const layers = renderer.attachWorld(state, selection, groups, game.world.rules, game.localPlayer);
@@ -52,8 +87,8 @@ async function boot(): Promise<void> {
       layers.ghost.source = placement;
     };
     attach(game.world.state);
-    // Muzzle flashes come from the sim's fired events (card 302).
-    game.bus.on('fired', (e) => actors.flash(e));
+    // Card 607: muzzle flashes, impacts, explosions and the infantry fire anim come from the sim's events.
+    game.bus.onAny((e) => renderer.simEvent(e));
     // Card 304: a unit whose death has played out leaves the selection and its control group.
     dropRemovedUnits(game.bus, selection, groups);
     // Card 303: the F3 readout counts each player's units and shots, so a fight can be checked by eye.
@@ -76,6 +111,7 @@ async function boot(): Promise<void> {
     const loop = new GameLoop(() => {
       actors.capture();
       game.step();
+      if (shroudTest && game.world.state.tick % 5 === 0) renderer.invalidateShroud();
     });
     renderer.onFrame((dtMs) => {
       actors.setAlpha(loop.advance(dtMs).alpha);

@@ -7,7 +7,9 @@
  *
  * Use: `begin()`, then `add(texture, x, y)` per shadow in world pixels,
  * then `end(renderer, viewX, viewY)`. Put `container` above terrain and
- * below units. Nothing feeds it yet; the actor layer will.
+ * below units. The actor layer feeds it (card 607): unit, structure,
+ * wall and aircraft shadow frames, and projectile frames tinted black as
+ * the shadow of a shell in the air.
  */
 import { Container, RenderTexture, Sprite, type Renderer, type Texture } from 'pixi.js';
 
@@ -32,8 +34,8 @@ export class ShadowLayer {
     this.used = 0;
   }
 
-  /** Queues one shadow frame with its top-left at world pixel (x, y). */
-  add(texture: Texture, x: number, y: number): void {
+  /** Queues one shadow frame with its top-left at world pixel (x, y); tint 0 turns any frame into a black silhouette. */
+  add(texture: Texture, x: number, y: number, tint = 0xffffff): void {
     let s = this.pool[this.used];
     if (!s) {
       s = new Sprite();
@@ -42,6 +44,7 @@ export class ShadowLayer {
     }
     s.texture = texture;
     s.position.set(x, y);
+    s.tint = tint;
     s.visible = true;
     this.used++;
   }

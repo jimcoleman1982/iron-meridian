@@ -1,9 +1,12 @@
 /**
  * F3 readout: frame rate from the Pixi ticker's frame deltas, plus terrain
- * chunk counts and the camera position, and any game lines the session
- * sets (card 303: units and shots per player). Render-side only.
+ * chunk counts, the sprites drawn this frame (card 607), the camera
+ * position, and any game lines the session sets (card 303: units and shots
+ * per player). Drawn in the m5x7 bitmap font (card 607). Render-side only.
  */
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics } from 'pixi.js';
+import type { SpriteAtlas } from './atlas';
+import { BitmapText } from './bitmapText';
 import type { TerrainStats } from './terrainLayer';
 
 /** Frames averaged for the readout. */
@@ -11,7 +14,7 @@ const WINDOW = 60;
 
 export class DebugOverlay {
   readonly container = new Container();
-  private readonly text: Text;
+  private readonly text: BitmapText;
   private readonly bg = new Graphics();
   private readonly deltas = new Float64Array(WINDOW);
   private filled = 0;
@@ -21,10 +24,10 @@ export class DebugOverlay {
   /** Extra lines shown under the frame rate, set by the game (`setLines`). */
   private extra: () => string[] = () => [];
 
-  constructor() {
-    this.text = new Text({ text: '', style: { fontFamily: 'monospace', fontSize: 8, fill: 0xf0f060, lineHeight: 10 } });
-    this.text.position.set(4, 3);
-    this.container.addChild(this.bg, this.text);
+  constructor(art: SpriteAtlas | null) {
+    this.text = new BitmapText(art, 'm5x7', 0xf0f060);
+    this.text.container.position.set(4, 3);
+    this.container.addChild(this.bg, this.text.container);
     this.container.visible = false;
   }
 
@@ -56,7 +59,7 @@ export class DebugOverlay {
   }
 
   /** Redraws the text about four times a second while shown. */
-  update(deltaMs: number, terrain: TerrainStats | null, camX: number, camY: number, inertia: number): void {
+  update(deltaMs: number, terrain: TerrainStats | null, camX: number, camY: number, inertia: number, sprites = 0): void {
     if (!this.container.visible) return;
     this.refresh -= deltaMs;
     if (this.refresh > 0) return;
@@ -65,10 +68,11 @@ export class DebugOverlay {
     const lines = [
       `FPS ${this.fps.toFixed(1)}  ${ms.toFixed(2)} ms`,
       terrain ? `chunks ${terrain.visible}/${terrain.total} shown  ${terrain.redraws} drawn` : 'chunks -',
+      `sprites ${sprites}`,
       `cam ${camX},${camY}  inertia ${inertia}`,
       ...this.extra(),
     ];
-    this.text.text = lines.join('\n');
+    this.text.setText(lines.join('\n'));
     this.bg.clear().rect(0, 0, Math.ceil(this.text.width) + 8, Math.ceil(this.text.height) + 6).fill({ color: 0x000000, alpha: 0.6 });
   }
 }

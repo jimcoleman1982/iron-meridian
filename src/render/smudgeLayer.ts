@@ -44,6 +44,12 @@ export class SmudgeLayer {
   private readonly pool: Sprite[] = [];
   private tiles: SpriteAtlas | null = null;
   private destroyed = false;
+  private shown = 0;
+
+  /** Crater and scorch sprites drawn in the last frame. */
+  get spriteCount(): number {
+    return this.shown;
+  }
 
   constructor(
     private readonly state: WorldState,
@@ -98,6 +104,7 @@ export class SmudgeLayer {
       }
     }
     for (let i = used; i < this.pool.length; i++) this.pool[i]!.visible = false;
+    this.shown = used;
   }
 
   private drawBib(px: number, py: number, e: { left: boolean; right: boolean; top: boolean; bottom: boolean }): void {

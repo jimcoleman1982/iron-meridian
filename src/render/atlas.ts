@@ -14,6 +14,9 @@
  *
  * `loadTerrainAtlas(theater)` is the shared, cached load the terrain layer
  * uses: only that theater's terrain sheet and the wall sheet.
+ * `loadGameAtlas` (card 607) loads every sheet the game view draws from
+ * (units, infantry, aircraft, structures, walls, effects, projectiles, HUD
+ * marks, shroud edges, glyphs); it replaced the card 401 structure-only load.
  */
 import { BufferImageSource, ImageSource, Rectangle, Texture, type TextureSource } from 'pixi.js';
 import * as v from 'valibot';
@@ -216,31 +219,33 @@ export function loadTerrainAtlas(theater: Theater, baseUrl: string): Promise<Spr
   return pending;
 }
 
-// ---------------------------------------------------------------- structures
+// ---------------------------------------------------------------- game sprites
 
-const structureLoads = new Map<string, Promise<SpriteAtlas | null>>();
+const gameLoads = new Map<string, Promise<SpriteAtlas | null>>();
 
-/** Sheets the structure art lives on (card 401). */
-export function structureSheet(sheet: SheetDef): boolean {
-  return sheet.id.startsWith('structs');
+/** Sheet groups the game view draws from (card 607): units, infantry, aircraft, structures, walls, effects, projectiles, HUD marks, shroud edges and the glyph sheet. */
+export const GAME_SHEET_GROUPS: readonly string[] = ['units', 'inf', 'air', 'structs', 'walls', 'fx', 'proj', 'hud', 'shroud', 'font'];
+
+/** True for a sheet of one of the game view's groups (the id is the group plus a page number). */
+export function gameSheet(sheet: SheetDef): boolean {
+  const group = sheet.id.replace(/(_[a-z])?\d+$/, '');
+  return GAME_SHEET_GROUPS.includes(group);
 }
 
 /**
- * The structure sprites with house-color copies for the given ramps, loaded
- * once per base URL and ramp set and shared (card 401). Resolves to null
- * (and logs a warning) when loading fails, so structures keep their
- * placeholder blocks.
+ * The game view's sprites (card 607), loaded once per base URL and shared.
+ * House-color copies are made per player ramp with `prepareRamp` when a
+ * world is attached (one copy per remappable sheet per color, never per
+ * frame). Resolves to null (and logs a warning) when loading fails.
  */
-export function loadStructureAtlas(baseUrl: string, ramps: readonly string[]): Promise<SpriteAtlas | null> {
-  const wanted = [...new Set(ramps)].sort();
-  const key = `${baseUrl}|${wanted.join(',')}`;
-  let pending = structureLoads.get(key);
+export function loadGameAtlas(baseUrl: string): Promise<SpriteAtlas | null> {
+  let pending = gameLoads.get(baseUrl);
   if (!pending) {
-    pending = SpriteAtlas.load(baseUrl, { sheets: structureSheet, ramps: wanted }).catch((e: unknown) => {
-      console.warn('Structure art did not load; drawing placeholder blocks.', e);
+    pending = SpriteAtlas.load(baseUrl, { sheets: gameSheet }).catch((e: unknown) => {
+      console.warn('Game sprites did not load.', e);
       return null;
     });
-    structureLoads.set(key, pending);
+    gameLoads.set(baseUrl, pending);
   }
   return pending;
 }

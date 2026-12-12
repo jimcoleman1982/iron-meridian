@@ -5,8 +5,13 @@
  * red where it may not; every cell is red when the spot fails the base
  * check. No image of the building is drawn, as in the original. Render
  * side only: reads the placement verdict, changes nothing.
+ *
+ * Card 607: the hatch cells come from the HUD sprites (`ui.placement_ok`,
+ * a white hatch, and `ui.placement_blocked`, a red one, card 605); the
+ * code-drawn hatch below is used only if the atlas failed to load.
  */
 import { Container, Sprite, Texture } from 'pixi.js';
+import type { SpriteAtlas } from './atlas';
 import { CELL_PX } from '../core/fixed';
 import type { PlayerId } from '../core/ids';
 import type { Rules } from '../sim/rules/load';
@@ -60,19 +65,38 @@ export class PlacementLayer {
   source: GhostSource | null = null;
   private readonly pool: Sprite[] = [];
   private textures: { ok: Texture; blocked: Texture } | null = null;
+  /** True when the textures are atlas frames (shared, never destroyed here). */
+  private fromAtlas = false;
 
   constructor(
     private readonly state: WorldState,
     private readonly rules: Rules | null,
     private readonly player: PlayerId,
+    private readonly art: SpriteAtlas | null = null,
   ) {}
+
+  /** The hatch textures: the atlas pieces, else the code-drawn fallback. */
+  private hatches(): { ok: Texture; blocked: Texture } {
+    if (!this.textures) {
+      const ok = this.art?.getFrame('ui.placement_ok', 'idle', 0, 0);
+      const blocked = this.art?.getFrame('ui.placement_blocked', 'idle', 0, 0);
+      this.fromAtlas = !!(ok && blocked);
+      this.textures = ok && blocked ? { ok: ok.texture, blocked: blocked.texture } : { ok: hatchTexture(GHOST_OK), blocked: hatchTexture(GHOST_BLOCKED) };
+    }
+    return this.textures;
+  }
+
+  /** Sprites drawn in the last frame. */
+  get spriteCount(): number {
+    return this.pool.filter((s) => s.visible).length;
+  }
 
   update(): void {
     let used = 0;
     const src = this.source;
     const result = src?.active && this.rules ? src.view(this.state, this.rules, this.player) : null;
     if (result) {
-      this.textures ??= { ok: hatchTexture(GHOST_OK), blocked: hatchTexture(GHOST_BLOCKED) };
+      const textures = this.hatches();
       for (const c of ghostCells(result)) {
         let s = this.pool[used];
         if (!s) {
@@ -80,7 +104,7 @@ export class PlacementLayer {
           this.pool.push(s);
           this.container.addChild(s);
         }
-        s.texture = c.color === GHOST_OK ? this.textures.ok : this.textures.blocked;
+        s.texture = c.color === GHOST_OK ? textures.ok : textures.blocked;
         s.position.set(c.x * CELL_PX, c.y * CELL_PX);
         s.visible = true;
         used++;
@@ -91,7 +115,9 @@ export class PlacementLayer {
 
   destroy(): void {
     this.container.destroy({ children: true });
-    this.textures?.ok.destroy(true);
-    this.textures?.blocked.destroy(true);
+    if (!this.fromAtlas) {
+      this.textures?.ok.destroy(true);
+      this.textures?.blocked.destroy(true);
+    }
   }
 }
