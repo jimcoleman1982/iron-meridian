@@ -100,18 +100,34 @@ export interface Weapon {
 }
 
 /**
- * An attack order (card 302; the full mission machine is card 303): an
- * actor to attack, or a cell for force fire.
+ * The unit's mission (card 303, research/02 sections 4.1 to 4.4): what it
+ * is doing and what it does by itself. `kind` is a mission code (MISSION
+ * in src/sim/rules/schema.ts); the per-mission scan rate and the retaliate
+ * and scatter flags are data in rules.json. The weapon system fires at the
+ * mission's target (or cell); the mission system picks targets, keeps or
+ * drops them, and walks the unit back to its guard point.
  */
-export interface AttackOrder {
-  /** Actor to attack, 0 (NO_ACTOR) when the order is a cell. */
+export interface Mission {
+  /** Mission code. */
+  kind: number;
+  /** Actor being attacked, 0 (NO_ACTOR) when none. */
   target: ActorId;
-  /** Cell to fire on, -1 when the order is an actor. */
+  /** Cell to fire on (force fire), -1 when none. */
   cell: number;
-  /** Cell the unit last asked a path to while closing in, -1 for none. */
+  /** Guard point: the cell a guarding unit holds and walks back to, -1 when none. */
+  home: number;
+  /** Cell the unit last asked a path to while closing in on its target, -1 for none. */
   goal: number;
   /** Ticks before an attacker that stopped short may ask for a new path. */
   wait: number;
+}
+
+/** Infantry morale (card 303, research/02 section 4.8). */
+export interface InfantryState {
+  /** Fear 0..255: set by hits, falls by 1 a tick. */
+  fear: number;
+  /** Lying down: takes less damage, crawls at half speed. */
+  prone: boolean;
 }
 
 /**
@@ -164,8 +180,10 @@ export interface Actor {
   turretFacing?: number;
   /** Armed units (card 302). */
   weapon?: Weapon;
-  /** The current attack order, if any (card 302). */
-  attack?: AttackOrder;
+  /** The unit's mission (card 303); every unit has one. */
+  mission?: Mission;
+  /** Fear and prone, for infantry only (card 303). */
+  infantry?: InfantryState;
   /** Present only on projectile actors (card 302). */
   projectile?: Projectile;
   /**
@@ -192,6 +210,12 @@ export interface PlayerState {
   firepowerPercent: number;
   /** House armor bias in percent, 100 normal: damage this player's units take is divided by it. */
   armorPercent: number;
+  /**
+   * Computer-controlled (card 303): its units chase and return fire on
+   * attackers and scatter by themselves; a human player's do so only with
+   * the playerReturnFire and playerScatter flags. Fixed at setup.
+   */
+  ai: boolean;
 }
 
 /**
@@ -233,6 +257,14 @@ export interface WorldState {
   zonesDirty: boolean;
   /** Waiting path requests in service order (request tick, then actor id). */
   pathQueue: PathRequest[];
+  /**
+   * Spatial buckets (card 303, research/04 section 7): for each 8 x 8 cell
+   * block, row-major, the ids of the units whose `pos.cell` lies in it, in
+   * ascending order. Projectiles are not listed. Kept up to date by spawn,
+   * movement and removal, and rebuilt from the actors on load
+   * (src/sim/spatial.ts).
+   */
+  buckets: number[][];
   players: PlayerState[];
   actors: Actor[];
   nextId: ActorId;

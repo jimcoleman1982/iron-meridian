@@ -193,6 +193,12 @@ export const UnitSchema = v.strictObject({
   /** Override; when absent, build time comes from cost and the rules formula. */
   buildTimeTicks: v.optional(PosInt),
   hp: PosInt,
+  /**
+   * Target value (the original's Points, used as both its risk and its
+   * reward): auto-acquire prefers the highest value divided by distance
+   * (card 303). Absent counts as 1.
+   */
+  points: v.optional(NonNegInt),
   armor: v.picklist(ARMOR_CLASSES),
   /** Rules units 0..100; leptons per tick = floor(speed x 256 / 100). */
   speed: v.pipe(Int, v.minValue(0), v.maxValue(100)),
@@ -312,6 +318,8 @@ export const StructureSchema = v.strictObject({
   factions: v.pipe(v.array(IdSchema), v.minLength(1)),
   displayName: DisplayNamesSchema,
   cost: NonNegInt,
+  /** Target value for auto-acquire, as for units (card 303). Absent counts as 1; card 401 fills them in. */
+  points: v.optional(NonNegInt),
   /** Cost minus any bundled unit; used for sell refund, survivors and repair. Defaults to cost. */
   valueForRefund: v.optional(NonNegInt),
   /** Free unit delivered on completion, per faction id. */
@@ -484,6 +492,26 @@ const DifficultyListSchema = v.strictObject({
   note: v.optional(Text),
 });
 
+/**
+ * Unit missions (card 303, research/02 sections 4.1 to 4.4). The order is
+ * the mission code stored in a unit's mission component; never reorder.
+ */
+export const MISSION_NAMES = ['sleep', 'guard', 'areaGuard', 'hunt', 'move', 'attack', 'enter', 'unload', 'harvest', 'sticky'] as const;
+export type MissionName = (typeof MISSION_NAMES)[number];
+/** Mission codes by name, the index in MISSION_NAMES. */
+export const MISSION = Object.freeze(Object.fromEntries(MISSION_NAMES.map((n, i) => [n, i]))) as { readonly [K in MissionName]: number };
+
+const MissionSchema = v.strictObject({
+  /** Ticks between target scans (and other periodic thinking) for a unit on this mission. */
+  scanTicks: PosInt,
+  /** A unit on this mission may answer damage by attacking its attacker. */
+  retaliate: v.boolean(),
+  /** A unit on this mission may scatter when hit by something it cannot answer. */
+  scatter: v.boolean(),
+  source: SourceSchema,
+  note: v.optional(Text),
+});
+
 export const RulesSchema = v.strictObject({
   constants: v.strictObject({
     ticksPerSecond: ConstantSchema,
@@ -554,6 +582,17 @@ export const RulesSchema = v.strictObject({
     turretRotBonus: ConstantSchema,
     directHitLeptons: ConstantSchema,
     attackRetryTicks: ConstantSchema,
+    fearAnxious: ConstantSchema,
+    fearScared: ConstantSchema,
+    fearPanic: ConstantSchema,
+    fearMax: ConstantSchema,
+    proneDamagePercent: ConstantSchema,
+    conditionRedPercent: ConstantSchema,
+    conditionYellowPercent: ConstantSchema,
+    areaGuardMaxLeptons: ConstantSchema,
+    threatDistanceScale: ConstantSchema,
+    retaliateKeepTargetPercent: ConstantSchema,
+    guardLeashSlackLeptons: ConstantSchema,
   }),
   flags: v.strictObject({
     buildQueue: FlagSchema,
@@ -577,11 +616,16 @@ export const RulesSchema = v.strictObject({
     debugCommands: FlagSchema,
     /** Weapons with a minRange refuse to fire inside it. False is the original, which had no minimum range. */
     weaponMinRange: FlagSchema,
+    /** Human players' units chase and return fire on whoever hurts them, as AI units do. False is the original. */
+    playerReturnFire: FlagSchema,
+    /** Human players' units scatter on their own when hit by something they cannot answer. False is the original. */
+    playerScatter: FlagSchema,
     /** Skirmish starting credits. */
     defaultCredits: IntSettingSchema,
     /** Difficulties at which the AI sees the whole map. */
     aiOmniscientAt: DifficultyListSchema,
   }),
+  missions: v.strictObject(Object.fromEntries(MISSION_NAMES.map((n) => [n, MissionSchema])) as { [K in MissionName]: typeof MissionSchema }),
 });
 export type Rules = v.InferOutput<typeof RulesSchema>;
 

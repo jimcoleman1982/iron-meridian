@@ -275,7 +275,10 @@ describe('30 units across the dev map', () => {
     const game = createGame(map, rules);
     const world = game.world;
     stepWorld(world);
-    // Player 1's enemy force (card 302) stands across the river and is not ordered.
+    // Player 1's enemy force (card 302) and ford outpost (card 303) stand across the river. This
+    // test is about movement, so they are put to sleep: no scans, no return fire.
+    const enemy = world.state.actors.filter((a) => a.owner === 1).map((a) => a.id);
+    world.enqueue({ tick: world.state.tick, player: 1, cmd: { t: 'mission', ids: enemy, mission: 'sleep' } });
     const own = () => world.state.actors.filter((a) => a.owner === 0);
     const ids = own().map((a) => a.id);
     expect(ids).toHaveLength(30);

@@ -18,7 +18,7 @@
 import { fnvBigInt, fnvBool, fnvInit, fnvInt, type Fnv } from '../core/hash';
 import type { RngState } from '../core/rng';
 import type { GameMap } from './map/types';
-import type { Actor, AttackOrder, Health, Mobile, PlayerState, Position, Projectile, Weapon, WorldState } from './types';
+import type { Actor, Health, InfantryState, Mission, Mobile, PlayerState, Position, Projectile, Weapon, WorldState } from './types';
 
 /**
  * How the hash treats a field:
@@ -52,6 +52,8 @@ export const STATE_HASH_COVERAGE: { readonly [K in keyof WorldState]-?: HashCove
   // Always false between ticks: zones are rebuilt at the end of the tick that set it.
   zonesDirty: 'derived',
   pathQueue: 'hashed',
+  // Card 303: the spatial buckets follow from the actors' cells (rebuilt on load).
+  buckets: 'derived',
   players: 'hashed',
   actors: 'hashed',
   nextId: 'hashed',
@@ -102,6 +104,8 @@ export const PLAYER_HASH_COVERAGE: { readonly [K in keyof PlayerState]-?: HashCo
   ore: 'hashed',
   firepowerPercent: 'hashed',
   armorPercent: 'hashed',
+  // Card 303: fixed at setup like the faction, but it decides how units react, so it is hashed.
+  ai: 'hashed',
 };
 
 /**
@@ -115,7 +119,8 @@ export const ACTOR_HASH_COVERAGE: {
   readonly health: { readonly [K in keyof Health]-?: HashCoverage };
   readonly mobile: { readonly [K in keyof Mobile]-?: HashCoverage };
   readonly weapon: { readonly [K in keyof Weapon]-?: HashCoverage };
-  readonly attack: { readonly [K in keyof AttackOrder]-?: HashCoverage };
+  readonly mission: { readonly [K in keyof Mission]-?: HashCoverage };
+  readonly infantry: { readonly [K in keyof InfantryState]-?: HashCoverage };
   readonly projectile: { readonly [K in keyof Projectile]-?: HashCoverage };
 } = {
   // defId names the same def as typeIndex.
@@ -132,8 +137,10 @@ export const ACTOR_HASH_COVERAGE: {
     // Card 302.
     turretFacing: 'hashed',
     weapon: 'component',
-    attack: 'component',
     projectile: 'component',
+    // Card 303. A unit's scan phase is (tick + id) modulo its mission's scan rate: derived, nothing stored.
+    mission: 'component',
+    infantry: 'component',
     dead: 'derived',
   },
   pos: { x: 'hashed', y: 'hashed', cell: 'hashed', spot: 'hashed', height: 'hashed' },
@@ -155,7 +162,8 @@ export const ACTOR_HASH_COVERAGE: {
     sub: 'hashed',
   },
   weapon: { rearm: 'hashed', barrel: 'hashed', ammo: 'hashed', reload: 'hashed', setup: 'hashed' },
-  attack: { target: 'hashed', cell: 'hashed', goal: 'hashed', wait: 'hashed' },
+  mission: { kind: 'hashed', target: 'hashed', cell: 'hashed', home: 'hashed', goal: 'hashed', wait: 'hashed' },
+  infantry: { fear: 'hashed', prone: 'hashed' },
   projectile: {
     weapon: 'hashed',
     source: 'hashed',
@@ -194,9 +202,10 @@ export const MOVE_HASH_FIELDS = [
 ] as const;
 export type HashedMoveField = (typeof MOVE_HASH_FIELDS)[number];
 
-/** Weapon, attack order and projectile fields mixed in, in these orders, when present (card 302). */
+/** Weapon and projectile fields (card 302), mission and infantry fields (card 303), mixed in, in these orders, when present. */
 export const WEAPON_HASH_FIELDS = ['rearm', 'barrel', 'ammo', 'reload', 'setup'] as const satisfies readonly (keyof Weapon)[];
-export const ATTACK_HASH_FIELDS = ['target', 'cell', 'goal', 'wait'] as const satisfies readonly (keyof AttackOrder)[];
+export const MISSION_HASH_FIELDS = ['kind', 'target', 'cell', 'home', 'goal', 'wait'] as const satisfies readonly (keyof Mission)[];
+export const INFANTRY_HASH_FIELDS = ['fear', 'prone'] as const satisfies readonly (keyof InfantryState)[];
 export const PROJECTILE_HASH_FIELDS = [
   'weapon',
   'source',
@@ -216,10 +225,12 @@ export type HashableActor = Readonly<Record<HashedActorField, number>> & {
   readonly move?: Readonly<Record<HashedMoveField, number>>;
   /** A mover's remaining path cells, hashed after the move fields. */
   readonly path?: readonly number[];
-  /** Card 302 components, present when the actor has them. */
+  /** Card 302 and 303 components, present when the actor has them. */
   readonly weapon?: Readonly<Record<(typeof WEAPON_HASH_FIELDS)[number], number>>;
-  readonly attack?: Readonly<Record<(typeof ATTACK_HASH_FIELDS)[number], number>>;
   readonly projectile?: Readonly<Record<(typeof PROJECTILE_HASH_FIELDS)[number], number>>;
+  readonly mission?: Readonly<Record<(typeof MISSION_HASH_FIELDS)[number], number>>;
+  /** prone as 0 or 1. */
+  readonly infantry?: Readonly<Record<(typeof INFANTRY_HASH_FIELDS)[number], number>>;
 };
 
 function hashPart<F extends string>(h: Fnv, fields: readonly F[], part: Readonly<Record<F, number>> | undefined): Fnv {
@@ -236,6 +247,8 @@ export interface HashablePlayer {
   /** House biases in percent (card 301). */
   readonly firepowerPercent: number;
   readonly armorPercent: number;
+  /** Computer-controlled (card 303); absent counts as false. */
+  readonly ai?: boolean;
 }
 
 export interface HashableWorld {
@@ -287,6 +300,7 @@ export function hashWorld(w: HashableWorld): number {
     h = fnvBigInt(h, p.ore);
     h = fnvInt(h, p.firepowerPercent);
     h = fnvInt(h, p.armorPercent);
+    h = fnvBool(h, p.ai === true);
   }
 
   h = fnvInt(h, w.actors.length);
@@ -298,8 +312,9 @@ export function hashWorld(w: HashableWorld): number {
     h = fnvInt(h, path.length);
     for (const c of path) h = fnvInt(h, c);
     h = hashPart(h, WEAPON_HASH_FIELDS, a.weapon);
-    h = hashPart(h, ATTACK_HASH_FIELDS, a.attack);
     h = hashPart(h, PROJECTILE_HASH_FIELDS, a.projectile);
+    h = hashPart(h, MISSION_HASH_FIELDS, a.mission);
+    h = hashPart(h, INFANTRY_HASH_FIELDS, a.infantry);
   }
 
   h = fnvInt(h, w.ore.length);
@@ -344,8 +359,9 @@ export function hashableActor(a: Actor): HashableActor {
     // -1 for actors without a turret.
     turretFacing: a.turretFacing ?? -1,
     ...(a.weapon ? { weapon: a.weapon } : {}),
-    ...(a.attack ? { attack: a.attack } : {}),
     ...(a.projectile ? { projectile: a.projectile } : {}),
+    ...(a.mission ? { mission: a.mission } : {}),
+    ...(a.infantry ? { infantry: { fear: a.infantry.fear, prone: a.infantry.prone ? 1 : 0 } } : {}),
     ...(m
       ? {
           move: {

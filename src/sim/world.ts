@@ -7,6 +7,7 @@ import { createRng } from '../core/rng';
 import type { ActorId, PlayerId } from '../core/ids';
 import { NO_ACTOR } from '../core/ids';
 import { createCellLayers, initCellLayers } from './map/cells';
+import { createBuckets } from './spatial';
 import type { GameMap } from './map/types';
 import type { Rules } from './rules/load';
 import { compareScheduled, type CommandInput, type ScheduledCommand } from './commands';
@@ -32,6 +33,8 @@ export interface World {
 export interface PlayerSetup {
   faction: string;
   credits: number;
+  /** Computer-controlled (card 303); default false, a human player. */
+  ai?: boolean;
 }
 
 export interface WorldSetup {
@@ -51,6 +54,7 @@ export function createWorldState(setup: WorldSetup): WorldState {
     ore: 0,
     firepowerPercent: 100,
     armorPercent: 100,
+    ai: p.ai === true,
   }));
   const state: WorldState = {
     version: 1,
@@ -60,6 +64,7 @@ export function createWorldState(setup: WorldSetup): WorldState {
     ...createCellLayers(map.w * map.h),
     zonesDirty: false,
     pathQueue: [],
+    buckets: createBuckets(map.w, map.h),
     players,
     actors: [],
     nextId: 1,

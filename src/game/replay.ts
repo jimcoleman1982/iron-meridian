@@ -51,11 +51,12 @@ export class ReplayError extends Error {
   }
 }
 
-/** The skirmish player list for a map: one per start, factions alternating, default credits. */
+/** The skirmish player list for a map: one per start, factions alternating, default credits, every player after the first an AI. */
 export function skirmishPlayers(map: GameMap, rules: Rules): PlayerSetup[] {
   const factions = rules.factions.map((f) => f.id);
-  const players = map.starts.map((_, i) => ({ faction: factions[i % factions.length] ?? 'concord', credits: rules.flags.defaultCredits }));
-  if (players.length === 0) players.push({ faction: factions[0] ?? 'concord', credits: rules.flags.defaultCredits });
+  // Player 0 is the local human; every other start is a computer player (card 303).
+  const players = map.starts.map((_, i) => ({ faction: factions[i % factions.length] ?? 'concord', credits: rules.flags.defaultCredits, ai: i > 0 }));
+  if (players.length === 0) players.push({ faction: factions[0] ?? 'concord', credits: rules.flags.defaultCredits, ai: false });
   return players;
 }
 

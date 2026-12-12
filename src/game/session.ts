@@ -129,12 +129,27 @@ export const TEST_FORCE: readonly { def: string; count: number }[] = [
 /**
  * The card 302 enemy for player 1 on the dev map, across the river around
  * the second start, so a fight can be ordered: 6 light tanks, 6 riflemen.
- * They hold still and do not shoot back until card 303 gives units missions.
+ * Since card 303 every unit spawns on Guard, so they shoot back, and as an
+ * AI player's units they chase whoever hurts them.
  */
 export const ENEMY_FORCE: readonly { def: string; count: number }[] = [
   { def: 'light_tank', count: 6 },
   { def: 'rifle_infantry', count: 6 },
 ];
+
+/**
+ * Card 303: a forward post for player 1 just across the river from player
+ * 0, guarding the ford, so crossing there (or attacking it) starts a real
+ * fight: 2 heavy tanks, 4 grenadiers, 3 riflemen on Guard.
+ */
+export const ENEMY_OUTPOST: readonly { def: string; count: number }[] = [
+  { def: 'heavy_tank', count: 2 },
+  { def: 'grenadier', count: 4 },
+  { def: 'rifle_infantry', count: 3 },
+];
+
+/** Cell offset of the outpost from the first start: 13 cells east, 7 north (east of the dev map's ford). */
+const OUTPOST_OFFSET = { x: 13, y: -7 };
 
 /**
  * Spawn commands for a force arranged around a cell: each unit gets its
@@ -169,7 +184,8 @@ export function forceSpawnCommands(world: World, owner: PlayerId, center: number
 /**
  * A game on a map with one player per start (factions alternate west and
  * east). Card 203 setup: player 0 gets the test force around its start.
- * Card 302: player 1 gets the enemy force around the second start.
+ * Card 302: player 1 gets the enemy force around the second start. Card
+ * 303: player 1 also gets a forward post across the river from player 0.
  */
 export function createGame(map: GameMap, rules: Rules = defaultRules(), seed = DEFAULT_SEED): Game {
   const world = newSkirmishWorld(map, rules, seed);
@@ -179,6 +195,13 @@ export function createGame(map: GameMap, rules: Rules = defaultRules(), seed = D
   const enemy = map.starts[1];
   if (enemy && world.state.players[1]) {
     for (const cmd of forceSpawnCommands(world, 1, enemy.cell, ENEMY_FORCE, FACING_WEST)) game.enqueue({ tick: 0, player: 1, cmd });
+    if (start) {
+      const x = (start.cell % map.w) + OUTPOST_OFFSET.x;
+      const y = Math.floor(start.cell / map.w) + OUTPOST_OFFSET.y;
+      if (x >= 0 && y >= 0 && x < map.w && y < map.h) {
+        for (const cmd of forceSpawnCommands(world, 1, y * map.w + x, ENEMY_OUTPOST, FACING_WEST)) game.enqueue({ tick: 0, player: 1, cmd });
+      }
+    }
   }
   return game;
 }

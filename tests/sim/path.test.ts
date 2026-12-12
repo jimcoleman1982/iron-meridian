@@ -60,6 +60,8 @@ function expectNoSharedCells(world: World): void {
   const s = world.state;
   const claimed = new Map<number, number>();
   for (const a of s.actors) {
+    // Projectiles (card 302) hold no cells.
+    if (a.projectile) continue;
     const cells = [a.pos!.cell];
     if (a.mobile && a.mobile.nextCell >= 0) cells.push(a.mobile.nextCell);
     for (const c of cells) {
@@ -451,7 +453,11 @@ describe('determinism', () => {
     . . . . . . . . . . . . . . . . . . . . . . . .
     . . . . . . . . . . . . . . . . . . . . . . . .`;
 
-  /** 20 tanks of two players on random walks, every order drawn from the seeded RNG. */
+  /**
+   * 20 tanks of two players on random walks, every order drawn from the
+   * seeded RNG. Since card 303 the two sides guard and shoot at each other
+   * between moves, so the walk is also a running fight.
+   */
   function script(seed: number): { tick: number; player: number; cmd: Command }[] {
     const map = mapFromAscii(FIELD);
     const rng = createRng(seed);
@@ -482,7 +488,7 @@ describe('determinism', () => {
       expectNoSharedCells(world);
       if (t % 30 === 0) hashes.push(hashWorldState(world.state));
     }
-    expect(world.state.actors).toHaveLength(20);
+    expect(world.state.actors.filter((a) => !a.projectile).length).toBeLessThanOrEqual(20);
     return hashes;
   }
 

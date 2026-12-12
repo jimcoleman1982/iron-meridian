@@ -5,14 +5,25 @@
  * command itself (ownership, terrain, ...) and silently drops what fails;
  * nothing from input is trusted.
  *
- * Later cards add attack, guard, stop, produce, place, sell and the rest.
+ * Later cards add produce, place, sell and the rest.
  */
 import type { ActorId, PlayerId } from '../core/ids';
 import type { DamageOverride } from './rules/schema';
 
+/**
+ * Missions a command may set directly (card 303). Move and Attack come with
+ * their own commands; Enter, Unload and Harvest with the cards that use them.
+ */
+export const ORDERABLE_MISSIONS = ['guard', 'areaGuard', 'hunt', 'sticky', 'sleep'] as const;
+export type OrderableMission = (typeof ORDERABLE_MISSIONS)[number];
+
 export type Command =
-  /** Puts a unit on the map. Scenario setup and tests; the player bar will not offer it. */
-  | { t: 'spawn'; def: string; owner: PlayerId; cell: number; facing?: number }
+  /**
+   * Puts a unit on the map. Scenario setup and tests; the player bar will
+   * not offer it. The unit starts on `mission` (default guard, card 303)
+   * with its guard point where it stands.
+   */
+  | { t: 'spawn'; def: string; owner: PlayerId; cell: number; facing?: number; mission?: OrderableMission }
   /** Orders units to drive to one cell (every unit aims at the same cell). */
   | { t: 'move'; ids: ActorId[]; cell: number }
   /**
@@ -24,9 +35,20 @@ export type Command =
   /**
    * Attack (card 302): each armed unit closes to range of the target actor
    * and fires on cooldown, or fires on a cell (force fire) when `cell` is
-   * given instead. A later move order cancels it.
+   * given instead. Any actor may be the target, own units included (force
+   * fire). A later order replaces it (card 303: the Attack mission).
    */
   | { t: 'attack'; ids: ActorId[]; target?: ActorId; cell?: number }
+  /**
+   * Sets a mission (card 303): guard or area guard around `cell` (the units
+   * walk there; default where each stands), hunt, sticky or sleep. What
+   * Ctrl + Alt + click (area guard) and the AI send.
+   */
+  | { t: 'mission'; ids: ActorId[]; mission: OrderableMission; cell?: number }
+  /** Stop (S key, card 303): drop the target and the move, guard where each unit stands. */
+  | { t: 'stop'; ids: ActorId[] }
+  /** Scatter (X key, card 303): each unit steps into a free neighboring cell. */
+  | { t: 'scatter'; ids: ActorId[] }
   /**
    * Debug only (card 301): one hit on one actor through applyDamage. The sim
    * refuses it unless the rules have `debugCommands` on, which only tests

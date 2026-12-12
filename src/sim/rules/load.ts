@@ -31,6 +31,8 @@ import { fnvInit, fnvString } from '../../core/hash';
 import { LOCO } from '../map/types';
 import {
   BarrelsSchema,
+  MISSION_NAMES,
+  type MissionName,
   type BarrelDef,
   type FactionDef,
   type ProjectileDef,
@@ -143,6 +145,14 @@ export type RuleFlags = {
   readonly [K in keyof RulesJson['flags']]: RulesJson['flags'][K]['value'];
 };
 
+/** One mission's row of the mission table (card 303), indexed by mission code. */
+export interface MissionRules {
+  readonly name: MissionName;
+  readonly scanTicks: number;
+  readonly retaliate: boolean;
+  readonly scatter: boolean;
+}
+
 /** Everything the sim reads from content, typed, converted and frozen. */
 export interface Rules {
   readonly factions: readonly Indexed<FactionDef>[];
@@ -162,6 +172,8 @@ export interface Rules {
   readonly barrels: Readonly<Record<string, BarrelRules>>;
   readonly constants: RuleConstants;
   readonly flags: RuleFlags;
+  /** The mission table, indexed by mission code (MISSION in schema.ts). */
+  readonly missions: readonly MissionRules[];
   /** The validated rules.json, with sources and notes, for reviewers and the UI. */
   readonly raw: Readonly<RulesJson>;
   /**
@@ -261,6 +273,11 @@ export function loadRules(raw: RawContent): Rules {
   const flags = {} as Record<string, unknown>;
   for (const [key, entry] of Object.entries(c.rules.flags)) flags[key] = entry.value;
 
+  const missions: MissionRules[] = MISSION_NAMES.map((name) => {
+    const m = c.rules.missions[name];
+    return { name, scanTicks: m.scanTicks, retaliate: m.retaliate, scatter: m.scatter };
+  });
+
   const rules: Rules = {
     factions: indexed(c.factions),
     units,
@@ -277,6 +294,7 @@ export function loadRules(raw: RawContent): Rules {
     barrels,
     constants: constants as RuleConstants,
     flags: flags as RuleFlags,
+    missions,
     raw: c.rules,
     hash,
   };

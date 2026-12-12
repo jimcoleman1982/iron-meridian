@@ -11,6 +11,7 @@ import { flushMapChanges } from './map/cells';
 import { servePathRequests } from './path/pathQueue';
 import { applyCommands } from './systems/orders';
 import { removeDeadActors } from './systems/damage';
+import { updateMission } from './systems/missions';
 import { moveActor, planPath } from './systems/movement';
 import { updateProjectile } from './systems/projectiles';
 import { updateWeapon } from './systems/weapons';
@@ -26,9 +27,10 @@ function teamsPhase(_world: World): void {}
 /**
  * Every actor's own logic, in ascending id order. Waiting path requests are
  * served first, up to the per-tick budget, so an order given for this tick
- * usually starts moving this tick. A unit runs its weapons, then its
- * movement (card 302); a projectile flies. Projectiles fired this tick
- * join the list behind everyone and first move next tick.
+ * usually starts moving this tick. A unit runs its mission (card 303:
+ * fear, targets, scans, walking home), then its weapons, then its movement
+ * (card 302); a projectile flies. Projectiles fired this tick join the
+ * list behind everyone and first move next tick.
  */
 function objectsPhase(world: World): void {
   servePathRequests(world, planPath);
@@ -41,6 +43,7 @@ function objectsPhase(world: World): void {
       updateProjectile(world, a);
       continue;
     }
+    updateMission(world, a);
     updateWeapon(world, a);
     if (!a.dead) moveActor(world, a);
   }

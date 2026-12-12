@@ -83,6 +83,11 @@ export class GameRenderer {
   }
 
   /** Shows a line of text over the tactical view (loading and errors). Empty hides it. */
+  /** Extra lines for the F3 readout, read when it redraws. */
+  setDebugLines(source: () => string[]): void {
+    this.debug.setLines(source);
+  }
+
   setStatus(text: string): void {
     this.status.text = text;
     this.status.visible = text !== '';

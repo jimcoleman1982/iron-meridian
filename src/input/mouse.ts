@@ -2,8 +2,10 @@
  * Mouse input for the tactical view (cards 201 and 203). Turns pointer
  * events into selection changes and commands using the rules in
  * selection.ts: left click selects or orders a group move, a left drag of
- * more than 4 px box-selects, Shift + click toggles, right click clears the
- * selection and never orders. The full cursor resolver is card 502.
+ * more than 4 px box-selects, Shift + click toggles, Ctrl (or Cmd), Alt and
+ * Ctrl + Alt clicks force fire, force move and area guard (card 303), right
+ * click clears the selection and never orders. The full cursor resolver is
+ * card 502.
  */
 import type { PlayerId } from '../core/ids';
 import type { Command } from '../sim/commands';
@@ -32,7 +34,7 @@ export interface DragView {
 export class MouseOrders implements DragView {
   private readonly cleanup: (() => void)[] = [];
   /** Left press in progress: where it started, in logical screen and world pixels. */
-  private press: { lx: number; ly: number; wx: number; wy: number; shift: boolean; dragging: boolean } | null = null;
+  private press: { lx: number; ly: number; wx: number; wy: number; shift: boolean; ctrl: boolean; alt: boolean; dragging: boolean } | null = null;
   private last = { lx: 0, ly: 0 };
   dragRect: Rect | null = null;
 
@@ -80,7 +82,7 @@ export class MouseOrders implements DragView {
     if (e.button !== 0) return;
     const w = this.view.screenToWorld(p.lx, p.ly);
     if (!w) return;
-    this.press = { lx: p.lx, ly: p.ly, wx: w.x, wy: w.y, shift: e.shiftKey, dragging: false };
+    this.press = { lx: p.lx, ly: p.ly, wx: w.x, wy: w.y, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, dragging: false };
     this.last = p;
   }
 
@@ -112,7 +114,10 @@ export class MouseOrders implements DragView {
       this.refreshDrag();
       if (this.dragRect) this.selection.set(unitsInBox(state, this.game.localPlayer, this.dragRect));
     } else {
-      const result = resolveLeftClick(state, this.game.localPlayer, this.selection.ids, press.wx, press.wy, press.shift);
+      const result = resolveLeftClick(state, this.game.localPlayer, this.selection.ids, press.wx, press.wy, press.shift, {
+        ctrl: press.ctrl,
+        alt: press.alt,
+      });
       if (result.kind === 'select') this.selection.set(result.ids);
       else if (result.kind === 'order') this.game.issue(result.cmd);
     }

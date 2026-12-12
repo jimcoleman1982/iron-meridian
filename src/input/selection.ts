@@ -10,8 +10,15 @@
  * - a left drag of more than 4 px draws a box that replaces the selection
  *   with every own unit whose cell center is inside (Shift does not add),
  * - left click on the ground with units selected sends them one group move,
+ *   and on an enemy, an attack (card 302),
+ * - Ctrl + left click forces fire on whatever is under it, own units and
+ *   bare ground included; Alt + left click forces a move there even over a
+ *   unit; Ctrl + Alt + left click sets Area Guard around the cell (card 303).
+ *   Cmd counts as Ctrl, since a Mac turns Ctrl + click into a right click,
  * - right click never orders; for now it only clears the selection (the
  *   full cancel chain is card 502).
+ *
+ * Keys (card 303): S stops the selected units, X scatters them.
  *
  * Keys: Ctrl + digit assigns the selection to that group, the digit alone
  * selects the group, Alt + digit selects it and centers the view, and a
@@ -109,6 +116,28 @@ export function enemyAt(state: WorldState, player: PlayerId, wx: number, wy: num
   return found;
 }
 
+/**
+ * The topmost unit or structure of any owner under a world pixel (force
+ * fire may target anything), or undefined. Projectiles never count.
+ */
+export function actorAt(state: WorldState, wx: number, wy: number): ActorId | undefined {
+  let found: ActorId | undefined;
+  for (const a of state.actors) {
+    if (!a.health || a.projectile) continue;
+    const b = hitBox(a);
+    if (b && wx >= b.x0 && wx < b.x1 && wy >= b.y0 && wy < b.y1) found = a.id;
+  }
+  return found;
+}
+
+/** Selected own units that carry a weapon. */
+export function armedUnits(state: WorldState, player: PlayerId, ids: readonly ActorId[]): ActorId[] {
+  return ids.filter((id) => {
+    const a = getActor(state, id);
+    return a !== undefined && a.owner === player && a.weapon !== undefined;
+  });
+}
+
 export interface Rect {
   x0: number;
   y0: number;
@@ -150,6 +179,31 @@ export function movers(state: WorldState, player: PlayerId, ids: readonly ActorI
 
 export type ClickResult = { kind: 'select'; ids: ActorId[] } | { kind: 'order'; cmd: Command } | { kind: 'none' };
 
+/** Modifier keys held for a click (card 303). `ctrl` is Ctrl or Cmd. */
+export interface ClickMods {
+  ctrl?: boolean;
+  alt?: boolean;
+}
+
+/** Ctrl, Alt and Ctrl + Alt clicks: force fire, force move, area guard. Null for a plain click. */
+function modifiedClick(state: WorldState, player: PlayerId, selected: readonly ActorId[], wx: number, wy: number, cell: number, mods: ClickMods): ClickResult | null {
+  if (mods.ctrl && mods.alt) {
+    const ids = movers(state, player, selected);
+    return ids.length === 0 ? { kind: 'none' } : { kind: 'order', cmd: { t: 'mission', ids, mission: 'areaGuard', cell } };
+  }
+  if (mods.ctrl) {
+    const armed = armedUnits(state, player, selected);
+    if (armed.length === 0) return { kind: 'none' };
+    const target = actorAt(state, wx, wy);
+    return { kind: 'order', cmd: target !== undefined ? { t: 'attack', ids: armed, target } : { t: 'attack', ids: armed, cell } };
+  }
+  if (mods.alt) {
+    const ids = movers(state, player, selected);
+    return ids.length === 0 ? { kind: 'none' } : { kind: 'order', cmd: { t: 'moveGroup', ids, cell } };
+  }
+  return null;
+}
+
 /**
  * What a left click at a world pixel means for the local player. Selection
  * changes are returned as the new id list; orders as the command to issue.
@@ -161,11 +215,16 @@ export function resolveLeftClick(
   wx: number,
   wy: number,
   shift = false,
+  mods: ClickMods = {},
 ): ClickResult {
   const map = state.map;
   const cx = Math.floor(wx / CELL_PX);
   const cy = Math.floor(wy / CELL_PX);
   if (cx < 0 || cy < 0 || cx >= map.w || cy >= map.h) return { kind: 'none' };
+  if (selected.length > 0) {
+    const forced = modifiedClick(state, player, selected, wx, wy, cy * map.w + cx, mods);
+    if (forced) return forced;
+  }
   const unit = unitAt(state, player, wx, wy);
   if (unit !== undefined) {
     if (!shift) return { kind: 'select', ids: [unit] };
@@ -174,10 +233,7 @@ export function resolveLeftClick(
   const enemy = enemyAt(state, player, wx, wy);
   if (enemy !== undefined) {
     // Card 302: selected armed units attack the clicked enemy.
-    const armed = selected.filter((id) => {
-      const a = getActor(state, id);
-      return a !== undefined && a.owner === player && a.weapon !== undefined;
-    });
+    const armed = armedUnits(state, player, selected);
     if (armed.length > 0) return { kind: 'order', cmd: { t: 'attack', ids: armed, target: enemy } };
   }
   const ids = movers(state, player, selected);

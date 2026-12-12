@@ -259,7 +259,7 @@ describe('hash coverage', () => {
     // Card 302: an attacker with an order, and a shell in flight.
     const fight = fightWorld();
     const f0 = fight.state;
-    const attacker = f0.actors.findIndex((a) => a.attack !== undefined);
+    const attacker = f0.actors.findIndex((a) => (a.mission?.target ?? 0) !== 0);
     const shell = f0.actors.findIndex((a) => a.projectile !== undefined);
     expect(attacker).toBeGreaterThanOrEqual(0);
     expect(shell).toBeGreaterThanOrEqual(0);

@@ -3,7 +3,7 @@ import { replayFileName } from './game/replay';
 import { IndexedDbSaveStore, quickLoad, quickSave, type CameraState } from './game/saveLoad';
 import { loadSession, mapUrlFromQuery } from './game/session';
 import { MouseOrders } from './input/mouse';
-import { ControlGroups, GroupKeys, Selection } from './input/selection';
+import { ControlGroups, GroupKeys, movers, Selection } from './input/selection';
 import type { ActorLayer } from './render/actorLayer';
 import { GameRenderer } from './render/renderer';
 import { TACTICAL_HEIGHT, TACTICAL_WIDTH } from './render/view';
@@ -47,6 +47,18 @@ async function boot(): Promise<void> {
     attach(game.world.state);
     // Muzzle flashes come from the sim's fired events (card 302).
     game.bus.on('fired', (e) => actors.flash(e));
+    // Card 303: the F3 readout counts each player's units and shots, so a fight can be checked by eye.
+    const shots: number[] = [];
+    game.bus.on('fired', (e) => {
+      const owner = game.world.state.actors.find((a) => a.id === e.id)?.owner;
+      if (owner !== undefined) shots[owner] = (shots[owner] ?? 0) + 1;
+    });
+    renderer.setDebugLines(() =>
+      game.world.state.players.map((p) => {
+        const units = game.world.state.actors.filter((a) => a.owner === p.id && !a.projectile).length;
+        return `P${p.id}${p.ai ? ' (AI)' : ''}  units ${units}  shots ${shots[p.id] ?? 0}`;
+      }),
+    );
     const loop = new GameLoop(() => {
       actors.capture();
       game.step();
@@ -112,6 +124,12 @@ async function boot(): Promise<void> {
         return;
       }
       if (keys.handle(e)) e.preventDefault();
+      else if ((e.code === 'KeyS' || e.code === 'KeyX') && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        // Card 303: S stops the selected units, X scatters them.
+        selection.prune(game.world.state);
+        const ids = movers(game.world.state, game.localPlayer, selection.ids);
+        if (ids.length > 0) game.issue({ t: e.code === 'KeyS' ? 'stop' : 'scatter', ids });
+      }
     });
     // Single player: hold the game while the tab is hidden.
     document.addEventListener('visibilitychange', () => {

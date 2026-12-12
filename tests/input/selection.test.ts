@@ -44,6 +44,31 @@ function scene(): WorldState {
   return world.state;
 }
 
+describe('modifier clicks (card 303)', () => {
+  it('Ctrl + click forces fire on any actor, own units included, or on bare ground; Cmd counts as Ctrl', () => {
+    const s = scene();
+    // Tank 1 and rifleman 3 force fire on own tank 2.
+    expect(resolveLeftClick(s, 0, [1, 3], px(3), px(1), false, { ctrl: true })).toEqual({ kind: 'order', cmd: { t: 'attack', ids: [1, 3], target: 2 } });
+    expect(resolveLeftClick(s, 0, [1], px(6), px(2), false, { ctrl: true })).toEqual({
+      kind: 'order',
+      cmd: { t: 'attack', ids: [1], cell: cellAt(s.map, 6, 2) },
+    });
+    expect(resolveLeftClick(s, 0, [1], px(5), px(1), false, { ctrl: true })).toEqual({ kind: 'order', cmd: { t: 'attack', ids: [1], target: 8 } });
+    // Nothing selected: a Ctrl + click on an own unit still just selects it.
+    expect(resolveLeftClick(s, 0, [], px(3), px(1), false, { ctrl: true })).toEqual({ kind: 'select', ids: [2] });
+  });
+
+  it('Alt + click forces a move, even onto an enemy; Ctrl + Alt + click sets Area Guard around the cell', () => {
+    const s = scene();
+    const enemyCell = cellAt(s.map, 5, 1);
+    expect(resolveLeftClick(s, 0, [1, 2], px(5), px(1), false, { alt: true })).toEqual({ kind: 'order', cmd: { t: 'moveGroup', ids: [1, 2], cell: enemyCell } });
+    expect(resolveLeftClick(s, 0, [1, 2], px(6), px(3), false, { ctrl: true, alt: true })).toEqual({
+      kind: 'order',
+      cmd: { t: 'mission', ids: [1, 2], mission: 'areaGuard', cell: cellAt(s.map, 6, 3) },
+    });
+  });
+});
+
 describe('click selection', () => {
   it('left click selects the own unit under the cursor, and only own units', () => {
     const s = scene();

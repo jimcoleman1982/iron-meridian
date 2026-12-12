@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { cellCenterLepton, distance, facingDelta, iabs, idiv } from '../../src/core/fixed';
 import { createRng } from '../../src/core/rng';
 import type { Replay } from '../../src/game/replay';
-import type { CommandInput } from '../../src/sim/commands';
+import type { CommandInput, OrderableMission } from '../../src/sim/commands';
+import { MISSION } from '../../src/sim/rules/schema';
 import type { SimEvent, SimEventOf } from '../../src/sim/events';
 import type { GameMap } from '../../src/sim/map/types';
 import { defaultRules, type Rules } from '../../src/sim/rules/load';
@@ -42,10 +43,14 @@ function newWorld(r: Rules = rules, map: GameMap = mapFromAscii(OPEN)): World {
   });
 }
 
-/** Spawns a unit through the command queue and runs the tick; returns it. */
-function spawn(world: World, def: string, x: number, y: number, owner = 0, facing = 64): Actor {
+/**
+ * Spawns a unit through the command queue and runs the tick; returns it.
+ * Targets that must not shoot back (card 303 gives every unit a Guard
+ * mission) are spawned asleep.
+ */
+function spawn(world: World, def: string, x: number, y: number, owner = 0, facing = 64, mission?: OrderableMission): Actor {
   const id = world.state.nextId;
-  world.enqueue({ tick: world.state.tick, player: owner, cmd: { t: 'spawn', def, owner, cell: cellAt(world.state.map, x, y), facing } });
+  world.enqueue({ tick: world.state.tick, player: owner, cmd: { t: 'spawn', def, owner, cell: cellAt(world.state.map, x, y), facing, ...(mission ? { mission } : {}) } });
   stepWorld(world);
   const a = getActor(world.state, id);
   if (!a) throw new Error(`could not spawn ${def}`);
@@ -76,7 +81,7 @@ describe('firing at a stationary target', () => {
     const world = newWorld();
     const tank = spawn(world, 'light_tank', 2, 5);
     // Exactly 4 cells, the light cannon's full range.
-    const target = spawn(world, 'medium_tank', 6, 5, 1);
+    const target = spawn(world, 'medium_tank', 6, 5, 1, 64, 'sleep');
     const w = rules.weaponById.light_cannon!;
     expect(distance(target.pos!.x - tank.pos!.x, 0)).toBe(w.rangeLeptons);
     const perHit = idiv(w.damage * rules.warheadById[w.warhead]!.versus.heavy, 100);
@@ -93,7 +98,7 @@ describe('firing at a stationary target', () => {
     // It never had to move, and the order ended with the target.
     expect(tank.pos!.cell).toBe(cellAt(world.state.map, 2, 5));
     stepWorld(world);
-    expect(tank.attack).toBeUndefined();
+    expect(tank.mission).toMatchObject({ kind: MISSION.guard, target: 0, home: cellAt(world.state.map, 2, 5) });
   });
 
   it('a cannon shell is a projectile that flies; a machine gun hits the tick it fires', () => {
@@ -293,15 +298,16 @@ describe('weapon choice (research/02 section 4.2)', () => {
     const target = spawn(world, 'medium_tank', 12, 5, 1);
     attack(world, tank, target);
     stepWorld(world);
-    expect(tank.attack).toBeDefined();
+    expect(tank.mission).toMatchObject({ kind: MISSION.attack, target: target.id });
     world.enqueue({ tick: world.state.tick, player: 0, cmd: { t: 'move', ids: [tank.id], cell: cellAt(world.state.map, 2, 8) } });
     stepWorld(world);
-    expect(tank.attack).toBeUndefined();
+    expect(tank.mission).toMatchObject({ kind: MISSION.move, target: 0 });
     const heli = spawn(world, 'attack_heli_west', 5, 2, 1);
     heli.pos!.height = 256;
     attack(world, tank, heli);
     run(world, 2);
-    expect(tank.attack).toBeUndefined();
+    expect(tank.mission!.kind).not.toBe(MISSION.attack);
+    expect(tank.mission!.target).toBe(0);
   });
 });
 
@@ -309,7 +315,7 @@ describe('minimum range (weaponMinRange flag)', () => {
   it('off (the original): artillery fires at a target two cells away', () => {
     const world = newWorld();
     const arty = spawn(world, 'artillery', 5, 5);
-    const target = spawn(world, 'medium_tank', 7, 5, 1);
+    const target = spawn(world, 'medium_tank', 7, 5, 1, 64, 'sleep');
     attack(world, arty, target);
     expect(of(run(world, 10), 'fired')).toHaveLength(1);
   });
@@ -317,7 +323,7 @@ describe('minimum range (weaponMinRange flag)', () => {
   it('on: artillery refuses to fire inside 3 cells, backs off a cell, then fires', () => {
     const world = newWorld(rulesWithFlags({ weaponMinRange: true }));
     const arty = spawn(world, 'artillery', 5, 5);
-    const target = spawn(world, 'medium_tank', 7, 5, 1);
+    const target = spawn(world, 'medium_tank', 7, 5, 1, 64, 'sleep');
     const min = world.rules.weaponById.howitzer_shell!.minRangeLeptons;
     expect(min).toBe(768);
     attack(world, arty, target);

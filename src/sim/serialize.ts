@@ -11,8 +11,9 @@
  * requests are served on the same ticks after a load).
  *
  * What is rebuilt on load, with the same functions a new world uses: the
- * map's effective land, crusher flags and zones (rebuildDerivedLayers), and
- * the speed and buildable tables (from the rules' terrain).
+ * map's effective land, crusher flags and zones (rebuildDerivedLayers), the
+ * speed and buildable tables (from the rules' terrain), and the spatial
+ * buckets (from the actors' cells, card 303).
  *
  * Typed arrays are stored run-length encoded: `{ n, runs: [value, count,
  * value, count, ...] }`. Most layers are almost all zeros (occupancy,
@@ -36,6 +37,7 @@ import { INFANTRY_SPOTS, rebuildDerivedLayers } from './map/cells';
 import { buildMovementTable } from './map/load';
 import type { GameMap } from './map/types';
 import { createZones } from './map/zones';
+import { createBuckets, rebuildBuckets } from './spatial';
 import type { Rules } from './rules/load';
 import type { Actor, PathRequest, PlayerState, WorldState } from './types';
 import type { ScheduledCommand } from './commands';
@@ -137,6 +139,8 @@ const STATE_FIELDS: { readonly [K in keyof WorldState]-?: Placement } = {
   // Always false between ticks; a save is only ever taken between ticks.
   zonesDirty: 'rebuilt',
   pathQueue: 'saved',
+  // Card 303: follows from the actors' cells; rebuilt on load.
+  buckets: 'rebuilt',
   players: 'saved',
   actors: 'saved',
   nextId: 'saved',
@@ -422,6 +426,7 @@ export function deserialize(blob: unknown, rules: Rules): WorldState {
     smudgeLevel: unpackArray(Uint8Array, s.smudgeLevel, n, 'smudgeLevel'),
     zonesDirty: false,
     pathQueue,
+    buckets: createBuckets(map.w, map.h),
     players,
     actors,
     nextId: s.nextId,
@@ -429,5 +434,6 @@ export function deserialize(blob: unknown, rules: Rules): WorldState {
     pending,
   };
   rebuildDerivedLayers(state, rules);
+  rebuildBuckets(state);
   return state;
 }

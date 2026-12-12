@@ -36,6 +36,7 @@ import { isPassable, zoneOf } from '../map/zones';
 import { findPath } from '../path/astar';
 import { nearestReachableCell } from '../path/groupDest';
 import { requestPath } from '../path/pathQueue';
+import { bucketMove } from '../spatial';
 import { INSTANT_TURN } from '../rules/load';
 import type { World } from '../world';
 import { getActor } from '../world';
@@ -74,13 +75,16 @@ export function terrainFactor(state: WorldState, loco: number, cell: number): nu
 /**
  * Speed this tick in 1/256 leptons: max speed times the terrain factor of
  * the cell being entered, with the vehicle slowdown at half health or less
- * (terrain minus a quarter, research/02 section 5.2).
+ * (terrain minus a quarter, research/02 section 5.2) and half speed for
+ * prone infantry.
  */
 export function stepRate(world: World, a: Actor, m: Mobile): number {
   const def = world.rules.unitById[a.defId];
   if (!def) return 0;
   let terrain = terrainFactor(world.state, m.loco, m.nextCell);
   if (def.kind === 'vehicle' && a.health && a.health.hp * 2 <= a.health.max) terrain -= terrain >> 2;
+  // Prone infantry crawl at half speed (card 303, research/02 section 4.8).
+  if (a.infantry?.prone) terrain >>= 1;
   return def.maxSpeed * terrain;
 }
 
@@ -381,8 +385,9 @@ function holdersParked(state: WorldState, self: number, cell: number): boolean {
   return holdersAll(state, self, cell, (m) => !m || (m.dest < 0 && m.nextCell < 0));
 }
 
-/** Reached the center (or the claimed spot) of nextCell: let go of the old cell or spot. */
+/** Reached the center (or the claimed spot) of nextCell: let go of the old cell or spot, and change bucket if needed. */
 function finishStep(state: WorldState, a: Actor, m: Mobile, p: Position): void {
+  bucketMove(state, a.id, p.cell, m.nextCell);
   if (p.spot !== undefined) {
     const old = p.cell * INFANTRY_SPOTS + p.spot;
     if (state.infantrySpots[old] === a.id) state.infantrySpots[old] = NO_ACTOR;

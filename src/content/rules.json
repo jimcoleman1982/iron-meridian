@@ -99,7 +99,18 @@
     "noMovingFireSetupDivisor": {"value": 4, "source": "ra1-code", "note": "A unit that must stop to fire waits rate of fire / 4 ticks after it halts"},
     "turretRotBonus": {"value": 1, "source": "ra1-code", "note": "A turret turns at the unit's ROT plus this"},
     "directHitLeptons": {"value": 128, "source": "ours", "note": "A projectile that lands this close to its target counts as a direct hit (aircraft, spread 0 warheads, damage overrides)"},
-    "attackRetryTicks": {"value": 8, "source": "ours", "note": "An attacker that stopped short of range asks for a new path toward its target at most this often"}
+    "attackRetryTicks": {"value": 8, "source": "ours", "note": "An attacker that stopped short of range asks for a new path toward its target at most this often"},
+    "fearAnxious": {"value": 10, "source": "ra1-code", "note": "Infantry fear 0..255 falls by 1 a tick; at or above this a standing infantry lies prone, below it a prone one stands (research/02 section 4.8)"},
+    "fearScared": {"value": 100, "source": "ra1-code", "note": "Fear set by the first hit from an attacker"},
+    "fearPanic": {"value": 200, "source": "ra1-code", "note": "Fear set by the first hit on a fraidycat (civilian)"},
+    "fearMax": {"value": 255, "source": "ra1-code"},
+    "proneDamagePercent": {"value": 50, "source": "ra1-rules", "note": "Prone infantry take this share of the damage of every hit"},
+    "conditionRedPercent": {"value": 25, "source": "ra1-rules", "note": "Health at or below this is red: further hits add full fear"},
+    "conditionYellowPercent": {"value": 50, "source": "ra1-rules", "note": "Health at or below this is yellow: further hits add half fear; above it a quarter"},
+    "areaGuardMaxLeptons": {"value": 2560, "source": "ra1-code", "note": "Area Guard scans out to twice the longest weapon range, capped at 10 cells"},
+    "threatDistanceScale": {"value": 32000, "source": "ra1-code", "note": "Auto-acquire scores a target as its value times this over (distance in cells + 1)"},
+    "retaliateKeepTargetPercent": {"value": 50, "source": "ra1-code", "note": "Chance an AI unit that is hit first checks whether its current target is the bigger threat and keeps it"},
+    "guardLeashSlackLeptons": {"value": 256, "source": "ours", "note": "A Guard unit drops a target that moves this far past its guard range, measured from its guard point, and walks back"}
   },
   "flags": {
     "buildQueue": {"value": false, "source": "ra1-code", "note": "one item per production category"},
@@ -140,6 +151,16 @@
       "source": "ours",
       "note": "card 302: weapons with a minRange (artillery and the rocket battery) refuse to fire inside it and back off a cell. The original had no minimum range (research/10 section 2.4), so this is off"
     },
+    "playerReturnFire": {
+      "value": false,
+      "source": "ra1-rules",
+      "note": "card 303: off (the original) means a human player's units never chase or return fire on an attacker by themselves; they still engage whatever comes into range on their next guard scan. AI units always do"
+    },
+    "playerScatter": {
+      "value": false,
+      "source": "ra1-rules",
+      "note": "card 303: off (the original) means a human player's units never scatter by themselves when hit; AI units do"
+    },
     "defaultCredits": {
       "value": 10000,
       "source": "ra1-rules",
@@ -150,5 +171,17 @@
       "source": "ours",
       "note": "card 4: the original AI saw the whole map; we keep that at Hard only"
     }
+  },
+  "missions": {
+    "sleep": {"scanTicks": 900, "retaliate": false, "scatter": false, "source": "ra1-rules", "note": "Does nothing; never scans, answers or scatters. Map-placed dummies and tests"},
+    "guard": {"scanTicks": 45, "retaliate": true, "scatter": true, "source": "ra1-rules", "note": "Default after any order. Holds its guard point, engages what comes within weapon range (or the unit's guard range), walks back after"},
+    "areaGuard": {"scanTicks": 72, "retaliate": true, "scatter": true, "source": "ra1-rules", "note": "Like guard, but scans and chases out to twice the longest weapon range (10 cells at most) around the guard point"},
+    "hunt": {"scanTicks": 14, "retaliate": false, "scatter": true, "source": "ra1-rules", "note": "Seeks the best target anywhere it can reach and chases it"},
+    "move": {"scanTicks": 14, "retaliate": true, "scatter": true, "source": "ra1-rules", "note": "Drives to its goal without scanning; guard on arrival"},
+    "attack": {"scanTicks": 14, "retaliate": true, "scatter": true, "source": "ra1-rules", "note": "Chases its target until it is dead or lost, or fires on a cell"},
+    "enter": {"scanTicks": 14, "retaliate": false, "scatter": true, "source": "ra1-rules", "note": "Stub until cards 902 and 1001: walks to the target, then guards"},
+    "unload": {"scanTicks": 14, "retaliate": false, "scatter": false, "source": "ra1-rules", "note": "Stub until card 902: guards at once"},
+    "harvest": {"scanTicks": 14, "retaliate": false, "scatter": false, "source": "ra1-rules", "note": "Stub until card 404: idles"},
+    "sticky": {"scanTicks": 14, "retaliate": true, "scatter": false, "source": "ra1-rules", "note": "Never moves; fires at what is in weapon range"}
   }
 }

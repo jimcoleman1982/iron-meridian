@@ -8,14 +8,16 @@ import { NO_ACTOR } from '../../core/ids';
 import { CENTER_SPOT, INFANTRY_SPOTS, infantryIn, spotLeptonX, spotLeptonY } from '../map/cells';
 import { isPassable, zoneOf } from '../map/zones';
 import { spreadDestinations, type CellRoom, type DestUnit } from '../path/groupDest';
-import type { Command, ScheduledCommand } from '../commands';
+import { ORDERABLE_MISSIONS, type Command, type OrderableMission, type ScheduledCommand } from '../commands';
 import type { Actor } from '../types';
 import type { World } from '../world';
-import { DAMAGE_OVERRIDES } from '../rules/schema';
+import { DAMAGE_OVERRIDES, MISSION } from '../rules/schema';
+import { bucketAdd } from '../spatial';
 import { addActor, getActor } from '../world';
 import { applyDamage } from './damage';
-import { isInfantry, orderMove } from './movement';
-import { newWeapon, orderAttack } from './weapons';
+import { assignAttack, newMission, scatterUnit, setMission, standUp } from './missions';
+import { haltMove, isInfantry, orderMove } from './movement';
+import { newWeapon } from './weapons';
 
 function inGrid(world: World, cell: number): boolean {
   return Number.isInteger(cell) && cell >= 0 && cell < world.state.map.w * world.state.map.h;
@@ -65,6 +67,9 @@ function spawn(world: World, cmd: Extract<Command, { t: 'spawn' }>): void {
   if (def.turret) actor.turretFacing = actor.facing;
   const weapon = newWeapon(def);
   if (weapon) actor.weapon = weapon;
+  const mission = isOrderable(cmd.mission) ? cmd.mission : 'guard';
+  actor.mission = newMission(MISSION[mission], mission === 'hunt' ? -1 : cmd.cell);
+  if (infantry) actor.infantry = { fear: 0, prone: false };
   if (def.maxSpeed > 0) {
     actor.mobile = {
       loco: def.loco,
@@ -84,6 +89,7 @@ function spawn(world: World, cmd: Extract<Command, { t: 'spawn' }>): void {
   }
   if (infantry) state.infantrySpots[cmd.cell * INFANTRY_SPOTS + spot] = actor.id;
   else state.vehicleAt[cmd.cell] = actor.id;
+  bucketAdd(state, actor.id, cmd.cell);
   world.events.push({ kind: 'spawned', tick: state.tick, id: actor.id, defId: def.id, owner: cmd.owner, cell: cmd.cell });
 }
 
@@ -93,7 +99,8 @@ function move(world: World, player: number, cmd: Extract<Command, { t: 'move' }>
   for (const id of ids) {
     const a = getActor(world.state, id);
     if (!a || a.dead || a.owner !== player || !a.mobile) continue;
-    delete a.attack;
+    setMission(a, MISSION.move);
+    standUp(a);
     orderMove(world, a, cmd.cell);
   }
 }
@@ -130,9 +137,11 @@ function moveGroup(world: World, player: number, cmd: Extract<Command, { t: 'mov
     room: (cell) => cellRoom(world, player, inGroup, cell),
   });
   movers.forEach((a, i) => {
-    delete a.attack;
     const dest = dests[i] ?? -1;
-    if (dest >= 0) orderMove(world, a, dest);
+    if (dest < 0) return;
+    setMission(a, MISSION.move);
+    standUp(a);
+    orderMove(world, a, dest);
   });
 }
 
@@ -181,7 +190,63 @@ function attack(world: World, player: number, cmd: Extract<Command, { t: 'attack
   for (const id of ids) {
     const a = getActor(state, id);
     if (!a || a.dead || a.owner !== player || !a.weapon || a.id === target) continue;
-    orderAttack(a, target, cell);
+    assignAttack(a, target, cell);
+    standUp(a);
+  }
+}
+
+const isOrderable = (v: unknown): v is OrderableMission => (ORDERABLE_MISSIONS as readonly unknown[]).includes(v);
+
+/** The player's live units among the ids, in ascending id order. */
+function ownUnits(world: World, player: number, ids: unknown): Actor[] {
+  if (!Array.isArray(ids)) return [];
+  const out: Actor[] = [];
+  const sorted = [...new Set(ids)].filter((id): id is number => Number.isInteger(id)).sort((a, b) => a - b);
+  for (const id of sorted) {
+    const a = getActor(world.state, id);
+    if (a && !a.dead && a.owner === player && a.mission && a.pos) out.push(a);
+  }
+  return out;
+}
+
+/**
+ * Sets a mission (card 303). Guard and Area Guard take `cell` as the guard
+ * point (the units walk there), else the cell each unit stands on; Sticky
+ * stops where it is; Hunt and Sleep have no guard point.
+ */
+function setMissionCommand(world: World, player: number, cmd: Extract<Command, { t: 'mission' }>): void {
+  if (!isOrderable(cmd.mission)) return;
+  if (cmd.cell !== undefined && !inGrid(world, cmd.cell)) return;
+  const kind = MISSION[cmd.mission];
+  for (const a of ownUnits(world, player, cmd.ids)) {
+    standUp(a);
+    if (cmd.mission === 'hunt' || cmd.mission === 'sleep') {
+      if (cmd.mission === 'sleep') haltMove(a);
+      setMission(a, kind);
+      continue;
+    }
+    haltMove(a);
+    const here = a.mobile && a.mobile.nextCell >= 0 ? a.mobile.nextCell : a.pos!.cell;
+    const home = cmd.mission !== 'sticky' && cmd.cell !== undefined && a.mobile ? cmd.cell : here;
+    setMission(a, kind, home);
+  }
+}
+
+/** Stop (card 303): drop the target and the move; guard where each unit stands (or the cell it is stepping into). */
+function stop(world: World, player: number, cmd: Extract<Command, { t: 'stop' }>): void {
+  for (const a of ownUnits(world, player, cmd.ids)) {
+    standUp(a);
+    haltMove(a);
+    const here = a.mobile && a.mobile.nextCell >= 0 ? a.mobile.nextCell : a.pos!.cell;
+    setMission(a, MISSION.guard, here);
+  }
+}
+
+/** Scatter (card 303): every listed unit standing on a cell steps into a free neighbor. */
+function scatter(world: World, player: number, cmd: Extract<Command, { t: 'scatter' }>): void {
+  for (const a of ownUnits(world, player, cmd.ids)) {
+    standUp(a);
+    scatterUnit(world, a);
   }
 }
 
@@ -213,6 +278,15 @@ export function executeCommand(world: World, sc: ScheduledCommand): void {
       break;
     case 'attack':
       attack(world, sc.player, cmd);
+      break;
+    case 'mission':
+      setMissionCommand(world, sc.player, cmd);
+      break;
+    case 'stop':
+      stop(world, sc.player, cmd);
+      break;
+    case 'scatter':
+      scatter(world, sc.player, cmd);
       break;
     case 'damage':
       debugDamage(world, cmd);

@@ -12,7 +12,9 @@
  *    clamped.
  * 2. House biases on the base amount, read from player state at the point
  *    of use: times the attacker's firepower percent, divided by the victim's
- *    armor percent (both 100 by default).
+ *    armor percent (both 100 by default). Prone infantry then take
+ *    `proneDamagePercent` (half) of it, whatever the warhead (card 303,
+ *    research/02 sections 3.4 and 4.8).
  * 3. `modifyDamage`, the research/02 section 3.2 formula: times the
  *    warhead's percent against the target's armor class, then the stepped
  *    distance falloff, then the 1 minimum (near the impact) and the 1000
@@ -24,7 +26,9 @@
  *
  * A target brought to 0 HP is marked dead and stays in the actor list until
  * the end of the tick, when `removeDeadActors` takes it out of occupancy and
- * the list. Death effects (explosions, survivors, wrecks) are card 304.
+ * the list. Death effects (explosions, survivors, wrecks) are card 304. A
+ * target that survives a hit reacts to it (fear, retaliation, scatter:
+ * onDamaged in missions.ts, card 303).
  */
 import { clamp, distance, idiv, leptonToCell, LEPTONS_PER_CELL } from '../../core/fixed';
 import { NO_ACTOR, type ActorId } from '../../core/ids';
@@ -34,8 +38,10 @@ import { RES } from '../map/types';
 import type { RuleConstants, Rules } from '../rules/load';
 import type { ArmorClass, DamageOverride as DamageOverrideId, WarheadDef } from '../rules/schema';
 import type { Actor, WorldState } from '../types';
+import { bucketRemove, inBuckets } from '../spatial';
 import type { World } from '../world';
 import { getActor } from '../world';
+import { onDamaged } from './missions';
 
 /** The override ids by name, for callers: `DamageOverride.victimHp`. */
 export const DamageOverride = {
@@ -138,6 +144,7 @@ export function damageFor(
     const source = sourceId === null ? undefined : getActor(state, sourceId);
     base = idiv(base * firepowerPercent(state, source), PERCENT);
     base = idiv(base * PERCENT, armorPercent(state, target));
+    if (target.infantry?.prone) base = idiv(base * rules.constants.proneDamagePercent, PERCENT);
   }
   const k = rules.constants;
   const damage = modifyDamage(base, warhead, armorOf(rules, target), distanceLeptons < 0 ? 0 : distanceLeptons, k);
@@ -180,7 +187,7 @@ export function applyDamage(
   if (health.hp <= 0) {
     target.dead = true;
     world.events.push({ kind: 'destroyed', tick: state.tick, victim: target.id, attacker });
-  }
+  } else onDamaged(world, target, sourceId);
   return lost;
 }
 
@@ -350,8 +357,9 @@ export function removeDeadActors(world: World): void {
   for (let i = 0; i < list.length; i++) {
     const a = list[i]!;
     if (a.dead) {
-      // Projectiles hold no cells.
+      // Projectiles hold no cells and are not in the buckets.
       if (!a.projectile) releaseOccupancy(world, a);
+      if (inBuckets(a)) bucketRemove(state, a.id, a.pos!.cell);
       continue;
     }
     list[kept++] = a;

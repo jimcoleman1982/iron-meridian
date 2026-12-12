@@ -23,17 +23,21 @@
  * the move (`noMovingFire`) waits rate of fire / 4 ticks after it halts.
  * Firing while driving makes the shot inaccurate.
  *
- * The attack order (the full mission machine is card 303): close in through
- * the pathfinder until the target is in range, stop, face, fire whenever the
- * weapon is ready. The order ends when the target is gone or no weapon can
- * hurt it. With the `weaponMinRange` flag on, a weapon refuses to fire
- * inside its minimum range and the unit backs off one cell at a time.
+ * Firing follows the unit's mission (card 303, src/sim/systems/missions.ts):
+ * the mission names a target actor or a cell; this system closes in through
+ * the pathfinder until the target is in range (except on Sticky, which
+ * never moves), stops, faces, and fires whenever the weapon is ready. It
+ * drops the target when it is gone or no weapon can hurt it; the mission
+ * system decides what comes next. With the `weaponMinRange` flag on, a
+ * weapon refuses to fire inside its minimum range and the unit backs off
+ * one cell at a time.
  */
 import { cellCenterLepton, distance, facingFromDelta, facingTo32, iabs, idiv, turnToward } from '../../core/fixed';
-import { NO_ACTOR, type ActorId } from '../../core/ids';
+import { NO_ACTOR } from '../../core/ids';
 import { isPassable } from '../map/zones';
 import { BARREL_FACINGS, type UnitRules, type WeaponRules } from '../rules/load';
-import type { Actor, AttackOrder, Weapon } from '../types';
+import { MISSION } from '../rules/schema';
+import type { Actor, Mission, Weapon } from '../types';
 import type { World } from '../world';
 import { getActor } from '../world';
 import { armorOf } from './damage';
@@ -167,9 +171,12 @@ export function fireWeapon(world: World, shooter: Actor, w: WeaponRules, target:
   if (instant) detonate(world, w, shooter.id, targetId, aim.x, aim.y);
 }
 
-/** Gives the listed units an attack order (validated by the caller). */
-export function orderAttack(a: Actor, target: ActorId, cell: number): void {
-  a.attack = { target, cell, goal: -1, wait: 0 };
+/** Drops a mission's target actor or cell (the mission itself stays). */
+export function clearTarget(m: Mission): void {
+  m.target = NO_ACTOR;
+  m.cell = -1;
+  m.goal = -1;
+  m.wait = 0;
 }
 
 const STEP_X = [0, 1, 1, 1, 0, -1, -1, -1];
@@ -182,7 +189,7 @@ function backOff(world: World, a: Actor, tx: number, ty: number): void {
   const m = a.mobile;
   const pos = a.pos!;
   if (!m) {
-    delete a.attack;
+    if (a.mission) clearTarget(a.mission);
     return;
   }
   const dir = ((facingFromDelta(pos.x - tx, pos.y - ty) + 16) >> 5) & 7;
@@ -190,14 +197,14 @@ function backOff(world: World, a: Actor, tx: number, ty: number): void {
   const y = idiv(pos.cell - (pos.cell % map.w), map.w) + STEP_Y[dir]!;
   const cell = y * map.w + x;
   if (x < 0 || y < 0 || x >= map.w || y >= map.h || !isPassable(map, m.loco, cell) || state.vehicleAt[cell] !== NO_ACTOR || state.buildingAt[cell] !== NO_ACTOR) {
-    delete a.attack;
+    if (a.mission) clearTarget(a.mission);
     return;
   }
   orderMove(world, a, cell);
 }
 
 /** Out of range: drive toward the target, re-pathing when it moves more than a cell from the last goal. */
-function closeIn(world: World, a: Actor, order: AttackOrder, cell: number): void {
+function closeIn(world: World, a: Actor, order: Mission, cell: number): void {
   const m = a.mobile;
   if (!m) return;
   if (order.wait > 0) order.wait--;
@@ -214,7 +221,7 @@ function closeIn(world: World, a: Actor, order: AttackOrder, cell: number): void
   }
 }
 
-/** One tick of an armed unit: timers, the turret, then its attack order. Runs before its movement. */
+/** One tick of an armed unit: timers, the turret, then its mission's target. Runs after its mission and before its movement. */
 export function updateWeapon(world: World, a: Actor): void {
   const weapon = a.weapon;
   const pos = a.pos;
@@ -236,8 +243,8 @@ export function updateWeapon(world: World, a: Actor): void {
     else if (weapon.setup > 0) weapon.setup--;
   }
   const turretRate = def.turnRate + k.turretRotBonus;
-  const order = a.attack;
-  if (!order) {
+  const order = a.mission;
+  if (!order || (order.target === NO_ACTOR && order.cell < 0)) {
     // No target: the turret swings back to the body facing.
     if (a.turretFacing !== undefined) a.turretFacing = turnToward(a.turretFacing, a.facing ?? 0, turretRate);
     return;
@@ -249,7 +256,7 @@ export function updateWeapon(world: World, a: Actor): void {
   if (order.target !== NO_ACTOR) {
     target = getActor(world.state, order.target);
     if (!target?.pos || target.dead || target.projectile) {
-      delete a.attack;
+      clearTarget(order);
       return;
     }
     tx = target.pos.x;
@@ -264,13 +271,14 @@ export function updateWeapon(world: World, a: Actor): void {
   const dist = distance(tx - pos.x, ty - pos.y);
   const w = chooseWeapon(world, a, target, dist);
   if (!w) {
-    delete a.attack;
+    clearTarget(order);
     return;
   }
   const want = facingFromDelta(tx - pos.x, ty - pos.y);
   if (a.turretFacing !== undefined) a.turretFacing = turnToward(a.turretFacing, want, turretRate);
   if (dist > w.rangeLeptons) {
-    closeIn(world, a, order, cell);
+    // Sticky units never move; the mission drops a target that stays out of range.
+    if (order.kind !== MISSION.sticky) closeIn(world, a, order, cell);
     return;
   }
   const minRange = world.rules.flags.weaponMinRange ? w.minRangeLeptons : 0;
