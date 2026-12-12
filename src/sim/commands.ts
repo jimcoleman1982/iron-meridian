@@ -1,0 +1,37 @@
+/**
+ * Commands: the only way anything outside the sim changes it (research/04
+ * section 3). Player input, the AI, the command bar and replays all produce
+ * these, stamped with the tick they apply on. The sim validates every
+ * command itself (ownership, terrain, ...) and silently drops what fails;
+ * nothing from input is trusted.
+ *
+ * Later cards add attack, guard, stop, produce, place, sell and the rest.
+ */
+import type { ActorId, PlayerId } from '../core/ids';
+
+export type Command =
+  /** Puts a unit on the map. Scenario setup and tests; the player bar will not offer it. */
+  | { t: 'spawn'; def: string; owner: PlayerId; cell: number; facing?: number }
+  /** Orders units to drive to a cell. */
+  | { t: 'move'; ids: ActorId[]; cell: number };
+
+export type CommandType = Command['t'];
+
+/** A command as handed to `world.enqueue`. */
+export interface CommandInput {
+  /** Tick the command applies on; must not be in the past. */
+  tick: number;
+  /** Player issuing it; the sim checks ownership against this. */
+  player: PlayerId;
+  cmd: Command;
+}
+
+/** A command in the queue, with the sequence number that orders it inside its tick. */
+export interface ScheduledCommand extends CommandInput {
+  seq: number;
+}
+
+/** Sort order inside the queue: tick, then player, then sequence. */
+export function compareScheduled(a: ScheduledCommand, b: ScheduledCommand): number {
+  return a.tick - b.tick || a.player - b.player || a.seq - b.seq;
+}

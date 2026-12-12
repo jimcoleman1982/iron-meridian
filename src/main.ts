@@ -1,4 +1,6 @@
+import { GameLoop } from './game/loop';
 import { loadSession, mapUrlFromQuery } from './game/session';
+import { MouseOrders, Selection } from './input/mouse';
 import { GameRenderer } from './render/renderer';
 
 async function boot(): Promise<void> {
@@ -10,6 +12,23 @@ async function boot(): Promise<void> {
   try {
     const session = await loadSession(url);
     renderer.setMap(session.map);
+    const game = session.game;
+    const selection = new Selection();
+    // Card 201: the local player's first unit starts selected.
+    game.bus.on('spawned', (e) => {
+      if (e.owner === game.localPlayer && selection.ids.length === 0) selection.set([e.id]);
+    });
+    const actors = renderer.attachWorld(game.world.state, selection);
+    const loop = new GameLoop(() => {
+      actors.capture();
+      game.step();
+    });
+    renderer.onFrame((dtMs) => actors.setAlpha(loop.advance(dtMs).alpha));
+    // Single player: hold the game while the tab is hidden.
+    document.addEventListener('visibilitychange', () => {
+      loop.paused = document.hidden;
+    });
+    new MouseOrders(renderer.canvas, renderer, game, selection);
     renderer.setStatus('');
   } catch (e) {
     console.error(e);

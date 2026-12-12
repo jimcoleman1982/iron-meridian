@@ -1,0 +1,91 @@
+/**
+ * Sim events: what happened during a tick, for the UI, audio, advisor and AI
+ * (research/05 "What this means" item 2, research/04 section 3). Events are
+ * output only. The sim never reads them back and they are not hashed or
+ * saved, so a listener can never change the outcome of a game; a listener
+ * that wants to act sends a command through `world.enqueue`.
+ *
+ * The union lists every event the game will need. Card 201 emits only
+ * `spawned` and `moveArrived`; the cards that own each system emit the rest.
+ */
+import type { ActorId, PlayerId } from '../core/ids';
+
+interface At {
+  /** Tick the event happened on. */
+  tick: number;
+}
+
+export type SimEvent =
+  | (At & { kind: 'spawned'; id: ActorId; defId: string; owner: PlayerId; cell: number })
+  /** A move order ended: the unit reached its goal, or stopped in front of a blocked cell. */
+  | (At & { kind: 'moveArrived'; id: ActorId; cell: number; blocked: boolean })
+  | (At & { kind: 'damaged'; victim: ActorId; attacker: ActorId; amount: number })
+  | (At & { kind: 'destroyed'; id: ActorId; killer: ActorId })
+  | (At & { kind: 'unitProduced'; id: ActorId; owner: PlayerId; defId: string })
+  /** A structure finished building and waits for placement. */
+  | (At & { kind: 'structureReady'; owner: PlayerId; defId: string })
+  | (At & { kind: 'harvesterIdle'; id: ActorId })
+  | (At & { kind: 'enemySighted'; player: PlayerId; id: ActorId })
+  | (At & { kind: 'powerChanged'; player: PlayerId; output: number; drain: number })
+  | (At & { kind: 'supportPowerReady'; player: PlayerId; power: string })
+  | (At & { kind: 'lowPower'; player: PlayerId })
+  | (At & { kind: 'insufficientFunds'; player: PlayerId });
+
+export type SimEventKind = SimEvent['kind'];
+export type SimEventOf<K extends SimEventKind> = Extract<SimEvent, { kind: K }>;
+
+/** Every kind in the union, for listeners that subscribe by name. */
+export const SIM_EVENT_KINDS = [
+  'spawned',
+  'moveArrived',
+  'damaged',
+  'destroyed',
+  'unitProduced',
+  'structureReady',
+  'harvesterIdle',
+  'enemySighted',
+  'powerChanged',
+  'supportPowerReady',
+  'lowPower',
+  'insufficientFunds',
+] as const satisfies readonly SimEventKind[];
+
+type Listener = (e: SimEvent) => void;
+
+/**
+ * Typed publish and subscribe, used outside the sim: the session publishes
+ * each tick's events after the tick ends. Listeners run in the order they
+ * subscribed.
+ */
+export class SimEventBus {
+  private readonly byKind: Partial<Record<SimEventKind, Listener[]>> = {};
+  private readonly any: Listener[] = [];
+
+  /** Subscribes to one kind. Returns an unsubscribe function. */
+  on<K extends SimEventKind>(kind: K, fn: (e: SimEventOf<K>) => void): () => void {
+    const list: Listener[] = (this.byKind[kind] ??= []);
+    const l = fn as Listener;
+    list.push(l);
+    return () => {
+      const i = list.indexOf(l);
+      if (i >= 0) list.splice(i, 1);
+    };
+  }
+
+  /** Subscribes to every event. Returns an unsubscribe function. */
+  onAny(fn: (e: SimEvent) => void): () => void {
+    this.any.push(fn);
+    return () => {
+      const i = this.any.indexOf(fn);
+      if (i >= 0) this.any.splice(i, 1);
+    };
+  }
+
+  publish(events: readonly SimEvent[]): void {
+    for (const e of events) {
+      const list = this.byKind[e.kind];
+      if (list) for (const fn of [...list]) fn(e);
+      for (const fn of [...this.any]) fn(e);
+    }
+  }
+}

@@ -1,0 +1,56 @@
+/**
+ * One simulation tick. The phase order mirrors the original's per-tick
+ * logic (research/12 section 2.3): triggers, teams (AI), every object,
+ * map logic (ore), factories, houses, then the victory check. Commands for
+ * the tick are applied first, so an order given for tick N acts on tick N.
+ *
+ * Phases that have no system yet are empty functions kept in place so later
+ * cards slot in without reordering anything.
+ */
+import { applyCommands } from './systems/orders';
+import { moveActor } from './systems/movement';
+import type { SimEvent } from './events';
+import type { World } from './world';
+
+/** Time and global triggers. Skirmish has none yet. */
+function triggersPhase(_world: World): void {}
+
+/** Team and skirmish AI (Phase 11). */
+function teamsPhase(_world: World): void {}
+
+/** Every actor's own logic, in ascending id order. */
+function objectsPhase(world: World): void {
+  for (const a of world.state.actors) moveActor(world, a);
+}
+
+/** Ore growth and spread (card 404). */
+function mapPhase(_world: World): void {}
+
+/** Production queues (card 403). */
+function factoriesPhase(_world: World): void {}
+
+/** House economy, power and support power timers (cards 402 and 1002). */
+function housesPhase(_world: World): void {}
+
+/** Defeat and victory (card 405). */
+function victoryPhase(_world: World): void {}
+
+/** Advances the world one tick and returns the events it produced (valid until the next call). */
+export function stepWorld(world: World): readonly SimEvent[] {
+  world.events.length = 0;
+  applyCommands(world);
+  triggersPhase(world);
+  teamsPhase(world);
+  objectsPhase(world);
+  mapPhase(world);
+  factoriesPhase(world);
+  housesPhase(world);
+  victoryPhase(world);
+  world.state.tick++;
+  return world.events;
+}
+
+/** Runs `count` ticks, for tests and fast-forward. */
+export function runTicks(world: World, count: number): void {
+  for (let i = 0; i < count; i++) stepWorld(world);
+}

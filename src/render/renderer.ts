@@ -2,12 +2,14 @@
  * The game renderer: one PixiJS v8 application on WebGL drawing a 640 x 400
  * logical canvas, scaled by a whole number to the window with CSS
  * `image-rendering: pixelated` (set in index.html) and nearest sampling on
- * every texture. Layers: world (terrain for now), sidebar, debug readout.
+ * every texture. Layers: world (terrain, then actors), sidebar, debug readout.
  */
 import { Application, Container, Text, TextureSource, type Ticker } from 'pixi.js';
 import { CELL_PX } from '../core/fixed';
 import type { GameMap } from '../sim/map/types';
+import type { WorldState } from '../sim/types';
 import { ScrollInputTracker } from '../input/scrollInput';
+import { ActorLayer, type SelectionView } from './actorLayer';
 import { createPlaceholderAtlas, type TileAtlas } from './atlas';
 import { Camera, cameraBounds } from './camera';
 import { DebugOverlay } from './debugOverlay';
@@ -23,7 +25,9 @@ export class GameRenderer {
   private readonly atlas: TileAtlas;
   private readonly input: ScrollInputTracker;
   private terrain: TerrainLayer | null = null;
+  private actors: ActorLayer | null = null;
   private camera: Camera | null = null;
+  private readonly frameHooks: ((dtMs: number) => void)[] = [];
 
   private constructor(private readonly app: Application) {
     this.atlas = createPlaceholderAtlas();
@@ -76,11 +80,36 @@ export class GameRenderer {
   setMap(map: GameMap): void {
     this.terrain?.destroy();
     this.terrain = new TerrainLayer(this.app.renderer, map, this.atlas);
-    this.world.addChild(this.terrain.container);
+    this.world.addChildAt(this.terrain.container, 0);
     this.sidebar.setMap(map, this.atlas);
     this.camera = new Camera(cameraBounds(map.bounds, TACTICAL_WIDTH, TACTICAL_HEIGHT), TACTICAL_WIDTH, TACTICAL_HEIGHT);
     const start = map.starts[0];
     if (start) this.camera.centerOn(start.x * CELL_PX + CELL_PX / 2, start.y * CELL_PX + CELL_PX / 2);
+  }
+
+  /** Draws a world's actors above the terrain. Returns the layer so the loop can feed it tick snapshots and the blend factor. */
+  attachWorld(state: WorldState, selection: SelectionView): ActorLayer {
+    this.actors?.destroy();
+    this.actors = new ActorLayer(state, selection);
+    this.world.addChild(this.actors.container);
+    return this.actors;
+  }
+
+  /** Runs `fn` at the start of every display frame with the real milliseconds since the last frame. */
+  onFrame(fn: (dtMs: number) => void): void {
+    this.frameHooks.push(fn);
+  }
+
+  /** The canvas, for input listeners. */
+  get canvas(): HTMLCanvasElement {
+    return this.app.canvas;
+  }
+
+  /** World pixel under a logical screen point, or null outside the tactical view. */
+  screenToWorld(lx: number, ly: number): { x: number; y: number } | null {
+    const cam = this.camera;
+    if (!cam || lx < 0 || ly < 0 || lx >= TACTICAL_WIDTH || ly >= TACTICAL_HEIGHT) return null;
+    return { x: cam.x + lx, y: cam.y + ly };
   }
 
   /** Marks a changed cell for redraw on the terrain and the radar. */
@@ -91,12 +120,14 @@ export class GameRenderer {
 
   private frame(ticker: Ticker): void {
     const dt = ticker.deltaMS;
+    for (const hook of this.frameHooks) hook(ticker.elapsedMS);
     this.debug.sample(dt);
     const cam = this.camera;
     if (cam && this.terrain) {
       cam.update(dt, this.input.read());
       this.world.position.set(-cam.x, -cam.y);
       this.terrain.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
+      this.actors?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.sidebar.setView(cam.x, cam.y);
     }
     this.debug.update(dt, this.terrain?.stats() ?? null, cam?.x ?? 0, cam?.y ?? 0, cam?.currentInertia ?? 0);
