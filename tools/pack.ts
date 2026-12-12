@@ -23,6 +23,7 @@ import { PNG } from 'pngjs';
 import * as v from 'valibot';
 import paletteJson from '../assets/palette/palette.json';
 import { modelSprites } from '../assets/src/models';
+import { infantrySpriteSources } from '../assets/src/models/infantry';
 import { tileSprites } from '../assets/src/tiles';
 import { arrowSprite } from '../assets/src/test/arrow';
 import {
@@ -345,9 +346,9 @@ export function writePack(result: PackResult, palette: Palette, outDir: string =
   return written;
 }
 
-/** Every sprite the game ships: the pipeline test arrow, the rendered models (card 602) and the terrain tiles (card 603). */
+/** Every sprite the game ships: the pipeline test arrow, the rendered models (card 602), the terrain tiles (card 603) and the infantry (card 604). */
 export function allSprites(): SpriteSource[] {
-  return [arrowSprite(), ...modelSprites(), ...tileSprites()];
+  return [arrowSprite(), ...modelSprites(), ...tileSprites(), ...infantrySpriteSources()];
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

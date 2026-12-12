@@ -78,3 +78,64 @@ Generator: `assets/src/tiles/{kit,ground,props,index}.ts`, registered in `tools/
 2. Water touching rock or road draws a sand lip; there is no shore-cliff set.
 3. Ore at high stages stains the full cell, so dense fields show cell edges.
 4. The radar still uses placeholder land colors.
+
+## Card 604: infantry, posed mannequins plus pixel overrides (2026-12-12)
+
+Rig: `renderRig`, `poseSkeleton` and `infantrySprites` in `tools/render.ts` (appended; the vehicle and structure paths are unchanged and a test hashes all 2832 of their frames against the card 603 output). Archetypes: `assets/src/models/infantry.ts` (ten human archetypes, carry styles, overrides), `infantryKit.ts` (materials, proportions, dressed mannequin, headgear, props, pose library), `infantryDog.ts` (quadruped). Registered in `allSprites()`, one sheet `inf_a0` (remap). 11 sprites plus shadow siblings, 110 frames each for humans and the hound.
+
+### Rules the infantry follow
+
+- Polygons fail at this size (a two pixel limb flickers between one and three pixels as it turns), so the rig ray-casts smooth primitives instead: tapered capsules for limbs and torso, oriented ellipsoids for heads, headgear, hands and packs, oriented boxes for cases, and one pixel rods for barrels. Same camera (0.7 px per unit of height), same light, same palette ramps as the vehicles.
+- The 1 px selective outline sits outside the silhouette: each outline pixel takes the outline step of the ramp it borders (dark khaki on khaki, dark house on the vest). A dark contact step marks where a nearer part overlaps another (arms over the vest).
+- Skeleton: pelvis, two-part legs and arms, torso with lean, roll and twist, head with yaw and pitch, per-joint angles; hands that hold a weapon are placed by two-bone IK on grip points along the weapon, so the hands follow the prop. The lowest foot is grounded automatically; fallen bodies `settle` onto the ground.
+- Canvas 48 x 44, pivot [22, 32] at the feet (2 px left of center and low because the shadow falls right and down). Shadow is a separate frame at half the vehicle light slope (a full-length figure shadow reads as a second figure). Facing 0 north, clockwise, 8 facings.
+- Anims (research/11 section 1.2): `stand` 1, `walk` 6 (10 fps), `fire` 4 per facing; `idle` 6 at the south facing; `dieShot` 8 at the south facing (crumples onto the right side, lying west to east); `dieBlast` 8 at the south-east facing (flung up and back, charred, landing on the back). The hound draws idle at the south-east and dieShot at the east facing, because a hound seen head-on is a thin bar. Range anims, so frame = start + facing x length + step.
+- Prone is left out (research/11 cuts it from v1, and a prone figure is 25 px long, wider than a cell).
+- House color: the vest (the largest flat area) plus a band on the headgear (helmet crown stripe, hard hat stripe, cap band, hat band, the beret and peaked cap themselves, the hound's harness). Everything else is neutral: khaki, olive, grey, black, skin.
+- `barrelTip` per facing for the armed archetypes (rifle, rocket, grenadier hand, flame wand, pistols), from fire step 0, for card 605 muzzle flashes. The medic, engineer, spy, thief and hound have none.
+- Hand pixel overrides: `PixelOverride` (anim, optional facing and step, an anchor relative to the pivot, rows of chars, a key of ramp steps; `.` keeps the render, `_` clears). Used once: two eye pixels and a chin under the helmet brim at the south facing for the rifleman, rocket trooper and medic (stand and the two square-on idle frames).
+
+### Silhouettes (what tells them apart at 1x)
+
+| Archetype | Tell |
+|---|---|
+| Rifleman | Helmet with crown stripe; rifle at port arms, a diagonal line across the vest with the muzzle over the left shoulder |
+| Rocket trooper | Long launcher slung near-vertical over the right shoulder, ochre warhead above the head; pack with two rocket noses |
+| Grenadier | Soft cap, olive uniform, right arm cocked at the shoulder holding a grenade, pouches and hip bag |
+| Flamethrower | Dark suit, grey hood with goggles, two ochre tanks standing above the shoulders, wand and hose |
+| Engineer | Yellow hard hat, grey coveralls, rust toolbox in the right hand; fire is a crouch working a wrench |
+| Medic | White helmet, white bag in the left hand; fire kneels over the opened bag |
+| Spy | Black fedora, tan trench coat to the knees, house scarf, binoculars (raised to the eyes as the fire anim) |
+| Thief | All black, beanie, dark house vest, big pale loot sack humped over the back, crouched stance |
+| Commando | Broad build, house beret, bare arms, chest strap, demolition satchel, pistol |
+| Field marshal | Commando body with a house peaked cap and khaki sleeves |
+| Hound | Quadruped, tan coat, black saddle and muzzle, house harness band; trot with diagonal leg pairs, lunge and bite |
+
+### What was reviewed and what changed
+
+Reviewed with the Read tool: contact sheets `build/preview/shared.rifle_infantry.body.png`, `shared.rocket_infantry.body.png`, `shared.attack_dog.body.png` (including both death sets and the house ramp strip), and scratch composites of all 11 standing at the south and north-east facings at 1x, 3x and 6x on grass, in the steel blue and oxblood ramps.
+
+| Reviewed | Finding | Change |
+|---|---|---|
+| First composite, 1x | Every archetype read as the same thin stick; props were too small to see. | Shorter, broader proportions (about 10 x 18 px), thicker limbs, bigger packs, tanks, cases and sack. |
+| Rifleman versus rocket trooper | The tube pointed forward and foreshortened to a blob at the south facing; in olive it merged with the helmet. | Tube slung near-vertical over the right shoulder, dark steel with a khaki band and an ochre warhead that clears the head; the rifle moved to high port so its muzzle clears the left shoulder. Now apart at every facing (a test checks the silhouettes differ by at least 8 px per facing). |
+| Faces at the south facing | The helmet and the top of the vest hid the face completely. | Lower torso cap, longer neck, flatter helmet set higher; plus the eye override. Still a 2 px face. |
+| Helmet band | A rim band was hidden under the brim. | Band moved to a front-to-back crown stripe, visible from every facing. |
+| Deaths | Bodies fell toward the bottom edge and clipped; prone clipped at every facing. | Shot death drawn at the south facing falling sideways (west to east); blast death drawn at the south-east falling back toward the upper left; canvas grown from 40 to 44 rows; prone cut. |
+| Walk cycle at the east facing | Sampling on the symmetric points made the forward leg land early and slide forward (a moonwalk), caught by the new test. | Gait sampled half a step off, knee folds only during the swing; the planted foot now only slides back (tested). |
+| Hound | Read well side-on and diagonal; a thin bar head-on. | Bulkier body, bigger head and ears, dark muzzle; idle and dieShot drawn side-on. |
+| House strip, all ramps | The vest and headgear band remap cleanly in every player ramp. | None. |
+
+### Weakest, for a later pass
+
+1. The hound at the north and south facings is a narrow bar; only the harness band and the head blob separate it from a post.
+2. Faces are 2 px and only exist at the south-ish facings; the commando and marshal caps cover the same area, so the marshal mostly differs by sleeves.
+3. The blast death goes fully black from step 1, so the tumble reads as a dark shape more than a body.
+4. Weapons fire straight at the viewer at the south facing and vanish behind the body (rifle, pistol).
+5. Small shadow clipping remains on a few frames (hound blast up to 13 px, fire frames 1 to 4 px).
+
+### For the runtime (card 605)
+
+- Lookup `shared.<id>.body` for all 11 ids; draw the `.shadow` sibling first. Convert the 0..255 facing with `facingIndex(f, 8)`.
+- `idle`, `dieShot` and `dieBlast` are not per facing; play them whatever the unit faces. Walk at 10 fps loops; fire and deaths hold the last frame.
+- Nothing in the game draws infantry from the atlas yet.
