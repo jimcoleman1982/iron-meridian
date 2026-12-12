@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "prebuild": "npm run validate",
+    "prebuild": "npm run validate && npm run maps:manifest",
     "build": "npm run typecheck && vite build && npm run check:names",
     "preview": "vite preview",
     "typecheck": "node node_modules/typescript7/bin/tsc -p tsconfig.json --noEmit && node node_modules/typescript7/bin/tsc -p tsconfig.sim.json --noEmit",
@@ -20,7 +20,10 @@
     "validate": "tsx tools/validate-rules.ts",
     "check:names": "tsx tools/check-banned-names.ts",
     "gen:trig": "tsx tools/gen-trig-tables.ts",
-    "maps": "tsx tools/compile-map.ts"
+    "maps": "tsx tools/compile-map.ts",
+    "atlas": "tsx assets/palette/generate.ts && tsx tools/pack.ts && tsx tools/contact-sheet.ts",
+    "preview:art": "tsx tools/contact-sheet.ts",
+    "maps:manifest": "tsx tools/map-manifest.ts"
   },
   "dependencies": {
     "pixi.js": "8.23.0",
@@ -29,8 +32,10 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.12",
+    "@types/pngjs": "6.0.5",
     "eslint": "10.17.0",
     "globals": "17.15.0",
+    "pngjs": "7.0.0",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",
