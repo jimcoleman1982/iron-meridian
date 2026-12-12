@@ -106,6 +106,18 @@ export const PLAYER_HASH_COVERAGE: { readonly [K in keyof PlayerState]-?: HashCo
   armorPercent: 'hashed',
   // Card 303: fixed at setup like the faction, but it decides how units react, so it is hashed.
   ai: 'hashed',
+  // Card 402: output and drain are recomputed from the structures every tick; hashed anyway, so a
+  // divergence in the power pass shows at once. The rest follows from them, the structures and the rules.
+  powerOutput: 'hashed',
+  powerDrain: 'hashed',
+  powerFraction: 'derived',
+  lowPower: 'derived',
+  radarOnline: 'derived',
+  supportPowerPaused: 'derived',
+  padReloadPercent: 'derived',
+  // The advisor latch and its count are history, not derivable from the structures.
+  powerAlert: 'hashed',
+  powerSteadyTicks: 'hashed',
 };
 
 /**
@@ -185,8 +197,9 @@ export const ACTOR_HASH_COVERAGE: {
   },
   // Card 304: the death in progress, its timer, the killer the survivors chase and the rolled crew.
   dying: { kind: 'hashed', age: 'hashed', ticks: 'hashed', killer: 'hashed', crew: 'hashed' },
-  // Card 401: footprint origin, build state and animation progress.
-  structure: { origin: 'hashed', state: 'hashed', progress: 'hashed' },
+  // Card 401: footprint origin, build state and animation progress. Card 402: active is set each tick
+  // from the owner's power and producing (derived); producing is card 403's factory flag (hashed).
+  structure: { origin: 'hashed', state: 'hashed', progress: 'hashed', active: 'derived', producing: 'hashed' },
 };
 
 /** Actor fields mixed into the hash, in this order. */
@@ -233,8 +246,8 @@ export const PROJECTILE_HASH_FIELDS = [
 /** Dying fields (card 304), mixed in when present, then the crew list. */
 export const DYING_HASH_FIELDS = ['kind', 'age', 'ticks', 'killer'] as const satisfies readonly (keyof Dying)[];
 
-/** Structure fields (card 401), mixed in when present. */
-export const STRUCTURE_HASH_FIELDS = ['origin', 'state', 'progress'] as const satisfies readonly (keyof StructureState)[];
+/** Structure fields (card 401, producing from card 402 as 0 or 1), mixed in when present. */
+export const STRUCTURE_HASH_FIELDS = ['origin', 'state', 'progress', 'producing'] as const satisfies readonly (keyof StructureState)[];
 
 const defKeys = new Map<string, number>();
 
@@ -286,6 +299,11 @@ export interface HashablePlayer {
   readonly armorPercent: number;
   /** Computer-controlled (card 303); absent counts as false. */
   readonly ai?: boolean;
+  /** Card 402: power output and drain, and the advisor latch and its count; absent counts as 0 or false. */
+  readonly powerOutput?: number;
+  readonly powerDrain?: number;
+  readonly powerAlert?: boolean;
+  readonly powerSteadyTicks?: number;
 }
 
 export interface HashableWorld {
@@ -338,6 +356,10 @@ export function hashWorld(w: HashableWorld): number {
     h = fnvInt(h, p.firepowerPercent);
     h = fnvInt(h, p.armorPercent);
     h = fnvBool(h, p.ai === true);
+    h = fnvInt(h, p.powerOutput ?? 0);
+    h = fnvInt(h, p.powerDrain ?? 0);
+    h = fnvBool(h, p.powerAlert === true);
+    h = fnvInt(h, p.powerSteadyTicks ?? 0);
   }
 
   h = fnvInt(h, w.actors.length);
@@ -407,7 +429,9 @@ export function hashableActor(a: Actor): HashableActor {
     ...(a.mission ? { mission: a.mission } : {}),
     ...(a.infantry ? { infantry: { fear: a.infantry.fear, prone: a.infantry.prone ? 1 : 0 } } : {}),
     ...(a.dying ? { dying: a.dying, crew: a.dying.crew } : {}),
-    ...(a.structure ? { structure: a.structure } : {}),
+    ...(a.structure
+      ? { structure: { origin: a.structure.origin, state: a.structure.state, progress: a.structure.progress, producing: a.structure.producing ? 1 : 0 } }
+      : {}),
     ...(m
       ? {
           move: {

@@ -11,8 +11,10 @@
  *   infantry,
  * - attack dogs target infantry only,
  * - a disguised spy is a target for dogs only (force fire excepted),
- * - and some weapon the unit carries must reach the target's layer
- *   (ground, air, naval, submerged) and hurt its armor (chooseWeapon).
+ * - some weapon the unit carries must reach the target's layer
+ *   (ground, air, naval, submerged) and hurt its armor (chooseWeapon),
+ * - and a structure that needs power (`requiresPower`) targets nothing
+ *   while its owner is in low power (card 402).
  *
  * Auto-acquire (Guard, Area Guard, Sticky and Hunt scans) also skips, for a
  * human player, structures that have no weapon: the original's units do
@@ -31,6 +33,7 @@ import { idsNear } from '../spatial';
 import type { Actor, WorldState } from '../types';
 import type { World } from '../world';
 import { getActor } from '../world';
+import { structurePowered } from './power';
 import { chooseWeapon } from './weapons';
 
 /** Allied players. Each player is its own side until alliances exist (skirmish teams, card 1302). */
@@ -50,6 +53,8 @@ function shootable(t: Actor | undefined): t is Actor {
  */
 export function canTargetActor(world: World, a: Actor, t: Actor, forced = false): boolean {
   if (a === t || a.dead || !a.pos || !a.weapon || !shootable(t)) return false;
+  // Card 402: a powered defense in a low power house targets nothing.
+  if (!structurePowered(world, a)) return false;
   const rules = world.rules;
   const def = rules.unitById[a.defId];
   const victim = rules.unitById[t.defId];

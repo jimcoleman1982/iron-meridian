@@ -250,7 +250,8 @@ export function createStructure(world: World, def: StructureRules, owner: Player
   const ox = origin % w;
   const oy = (origin - ox) / w;
   const center = centerOf(def, w, origin);
-  const structure: StructureState = { origin, state: buildState, progress: 0 };
+  // Card 402: active is set by the power pass at the end of the tick; producing by card 403.
+  const structure: StructureState = { origin, state: buildState, progress: 0, active: false, producing: false };
   const actor = addActor(state, {
     defId: def.id,
     typeIndex: def.index,

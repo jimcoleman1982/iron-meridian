@@ -14,6 +14,7 @@ import { updateDeaths } from './systems/death';
 import { updateMission } from './systems/missions';
 import { moveActor, planPath } from './systems/movement';
 import { updateProjectile } from './systems/projectiles';
+import { updatePower } from './systems/power';
 import { updateStructure } from './systems/structures';
 import { updateWeapon } from './systems/weapons';
 import type { SimEvent } from './events';
@@ -62,8 +63,14 @@ function mapPhase(_world: World): void {}
 /** Production queues (card 403). */
 function factoriesPhase(_world: World): void {}
 
-/** House economy, power and support power timers (cards 402 and 1002). */
-function housesPhase(_world: World): void {}
+/**
+ * House economy, power and support power timers (cards 402 and 1002).
+ * Card 402: every player's power is recomputed from the live structures,
+ * with the power events, and each structure's active flag is set.
+ */
+function housesPhase(world: World): void {
+  updatePower(world);
+}
 
 /** Defeat and victory (card 405). */
 function victoryPhase(_world: World): void {}

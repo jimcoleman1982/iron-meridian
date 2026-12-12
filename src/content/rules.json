@@ -21,6 +21,21 @@
       "source": "ra1-code",
       "note": "Power fraction from 75% up to (not including) 100% is treated as 75%, so production runs 1.33x slower"
     },
+    "harshLowPowerMinDivisor": {
+      "value": 16,
+      "source": "ra1-code",
+      "note": "Only with the harshLowPowerCurve flag: the second, linear low power factor divides by the power fraction, floored at 1/16 (research/01 section 2.2)"
+    },
+    "padReloadMinPowerPercent": {
+      "value": 50,
+      "source": "ra1-code",
+      "note": "Helipad and airfield reload time is divided by the power fraction, floored at 50%, so it runs at most 2x slower (research/01 section 3.3)"
+    },
+    "powerRestoredDelayTicks": {
+      "value": 30,
+      "source": "ours",
+      "note": "Card 402: the house must stay fully powered this many ticks (2 s) before the powerRestored event fires, so a plant flickering across the line does not repeat lowPower and powerRestored. The low power effects themselves switch at once"
+    },
     "startingCreditsAlternative": {"value": 5000, "source": "ours", "note": "menu option"},
     "oreValuePerBale": {"value": 25, "source": "ra1-rules"},
     "gemValuePerBale": {"value": 50, "source": "ra1-rules"},

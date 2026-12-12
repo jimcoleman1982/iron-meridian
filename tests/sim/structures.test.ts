@@ -244,7 +244,8 @@ describe('placing a structure (card 401)', () => {
     run(world, buildupTicks(rules) - 2);
     expect(plant.structure!.state).toBe(STRUCTURE_STATE.building);
     run(world, 1);
-    expect(plant.structure).toEqual({ origin: at(world, 5, 2), state: STRUCTURE_STATE.idle, progress: 0 });
+    // Card 402: an idle power plant is always active; producing stays false until card 403.
+    expect(plant.structure).toEqual({ origin: at(world, 5, 2), state: STRUCTURE_STATE.idle, progress: 0, active: true, producing: false });
   });
 
   it('a power plant two cells further than touching is refused with an event, and nothing changes', () => {

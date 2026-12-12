@@ -55,6 +55,16 @@ export function createWorldState(setup: WorldSetup): WorldState {
     firepowerPercent: 100,
     armorPercent: 100,
     ai: p.ai === true,
+    // Card 402: no structures yet, so nothing drains; the power system fills these in at the end of each tick.
+    powerOutput: 0,
+    powerDrain: 0,
+    powerFraction: 100,
+    lowPower: false,
+    radarOnline: false,
+    supportPowerPaused: false,
+    padReloadPercent: 100,
+    powerAlert: false,
+    powerSteadyTicks: 0,
   }));
   const state: WorldState = {
     version: 1,

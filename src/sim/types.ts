@@ -197,6 +197,20 @@ export interface StructureState {
   state: number;
   /** Ticks into the build-up or sell animation; 0 while idle. */
   progress: number;
+  /**
+   * Card 402: the structure is working, so the renderer plays its `active`
+   * anim. Set every tick by the power system (src/sim/systems/power.ts)
+   * from the owner's power state, never by anything else. Optional only so
+   * older plain-data callers still type; every structure the sim creates
+   * has it.
+   */
+  active?: boolean;
+  /**
+   * Card 402 hook for card 403: true while this factory is building
+   * something. Card 403 sets and clears it; the power system reads it for
+   * `active`. Always present on structures the sim creates.
+   */
+  producing?: boolean;
 }
 
 /** A queued path search (src/sim/path/pathQueue.ts). */
@@ -266,6 +280,38 @@ export interface PlayerState {
    * the playerReturnFire and playerScatter flags. Fixed at setup.
    */
   ai: boolean;
+  // ---- Power (card 402, src/sim/systems/power.ts). Recomputed at the end of every tick from the live structures. ----
+  /** Power produced: each plant's power times its HP over max HP, rounded down per plant, summed. */
+  powerOutput: number;
+  /** Power drained: the sum of every consumer's drain (drain does not scale with HP). */
+  powerDrain: number;
+  /**
+   * Output over drain as a whole percent, 0 to 100, rounded down: 100 when
+   * output is at or above drain or nothing drains (fully powered), lower
+   * the shorter the house is. It never goes above 100, so it says how much
+   * of the demand is met, never a surplus.
+   */
+  powerFraction: number;
+  /** Output is below drain (powerFraction under 100). Every low-power effect keys off this, at once and without hysteresis. */
+  lowPower: boolean;
+  /** Radar is up (card 501): the player has a finished radar structure and is not in low power (or the lowPowerDisablesRadar flag is off). */
+  radarOnline: boolean;
+  /** Hook for card 1002: support powers that need power stop charging while this is true (equal to lowPower). */
+  supportPowerPaused: boolean;
+  /**
+   * Hook for card 801: helipad and airfield reload time in percent of
+   * normal, 100 at full power, up to 200 (1 over the power fraction, the
+   * fraction floored at padReloadMinPowerPercent).
+   */
+  padReloadPercent: number;
+  /**
+   * Advisor latch: set when the lowPower event fires, cleared when
+   * powerRestored fires. Keeps a flickering plant from repeating either
+   * event (see power.ts for the rule).
+   */
+  powerAlert: boolean;
+  /** Ticks in a row the house has been fully powered while powerAlert is set; powerRestored fires at powerRestoredDelayTicks. */
+  powerSteadyTicks: number;
 }
 
 /**

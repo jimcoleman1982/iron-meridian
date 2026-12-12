@@ -66,9 +66,13 @@ export type SimEvent =
   /** A cell's ore or gems ran out (card 404 emits it; the AI's economy manager listens). */
   | (At & { kind: 'oreDepleted'; cell: number })
   | (At & { kind: 'enemySighted'; player: PlayerId; id: ActorId })
+  /** A player's power output or drain changed (card 402): placement, build-up, sale, loss, capture, or a plant's hit points. */
   | (At & { kind: 'powerChanged'; player: PlayerId; output: number; drain: number })
   | (At & { kind: 'supportPowerReady'; player: PlayerId; power: string })
+  /** The player dropped into low power (card 402). Fires once until powerRestored (see src/sim/systems/power.ts for the hysteresis). */
   | (At & { kind: 'lowPower'; player: PlayerId })
+  /** The player has been fully powered again for powerRestoredDelayTicks after a lowPower (card 402). */
+  | (At & { kind: 'powerRestored'; player: PlayerId })
   | (At & { kind: 'insufficientFunds'; player: PlayerId });
 
 export type SimEventKind = SimEvent['kind'];
@@ -98,6 +102,7 @@ export const SIM_EVENT_KINDS = [
   'powerChanged',
   'supportPowerReady',
   'lowPower',
+  'powerRestored',
   'insufficientFunds',
 ] as const satisfies readonly SimEventKind[];
 

@@ -31,6 +31,9 @@
  * system decides what comes next. With the `weaponMinRange` flag on, a
  * weapon refuses to fire inside its minimum range and the unit backs off
  * one cell at a time.
+ *
+ * Power (card 402): an armed structure whose def has `requiresPower` does
+ * nothing here while its owner is in low power (structurePowered).
  */
 import { cellCenterLepton, distance, facingFromDelta, facingTo32, iabs, idiv, turnToward } from '../../core/fixed';
 import { NO_ACTOR } from '../../core/ids';
@@ -42,6 +45,7 @@ import type { World } from '../world';
 import { getActor } from '../world';
 import { armorOf } from './damage';
 import { haltMove, isInfantry, orderMove } from './movement';
+import { structurePowered } from './power';
 import { detonate, isInstant, launchProjectile, scatterAim } from './projectiles';
 
 /** Target layers, as in the weapon schema's `targets`. */
@@ -227,6 +231,8 @@ export function updateWeapon(world: World, a: Actor): void {
   const pos = a.pos;
   const def = world.rules.unitById[a.defId];
   if (!weapon || !pos || !def) return;
+  // Card 402: a powered defense holds fire while its owner is in low power.
+  if (!structurePowered(world, a)) return;
   const k = world.rules.constants;
   const driving = isDriving(a);
   if (weapon.rearm > 0) weapon.rearm--;
