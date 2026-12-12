@@ -29,6 +29,17 @@ function runTo(world: World, to: number, hashes: number[] = []): number[] {
   return hashes;
 }
 
+/** Two tanks on the dev map, one attacking the other, run until a shell is in flight (card 302). */
+function fightWorld(): World {
+  const world = replayWorld(golden.map, golden.seed);
+  const w = world.state.map.w;
+  world.enqueue({ tick: 0, player: 0, cmd: { t: 'spawn', def: 'medium_tank', owner: 0, cell: 13 * w + 18 } });
+  world.enqueue({ tick: 0, player: 1, cmd: { t: 'spawn', def: 'light_tank', owner: 1, cell: 13 * w + 22 } });
+  world.enqueue({ tick: 1, player: 0, cmd: { t: 'attack', ids: [1], target: 2 } });
+  for (let t = 0; t < 200 && !world.state.actors.some((a) => a.projectile); t++) stepWorld(world);
+  return world;
+}
+
 /** Saves through JSON text, as a file or IndexedDB would, and restores into a fresh world. */
 function reload(world: World): World {
   const text = JSON.stringify(serialize(world.state, rules));
@@ -207,7 +218,36 @@ describe('hash coverage', () => {
     }
   });
 
-  it('every hashed actor and component field, on a moving tank and a moving rifleman', () => {
+  /** Bumps every hashed actor field present on the listed actors of a state; records what moved the hash. */
+  function coverActors(make: () => WorldState, indices: number[], covered: Set<string>, wanted: Set<string>): void {
+    const hash0 = hashWorldState(make());
+    for (const index of indices) {
+      for (const [component, fields] of Object.entries(ACTOR_HASH_COVERAGE)) {
+        for (const [key, how] of Object.entries(fields as Record<string, string>)) {
+          if (how !== 'hashed') continue;
+          wanted.add(`${component}.${key}`);
+          const s = make();
+          const a = s.actors[index]! as unknown as Record<string, Record<string, unknown> | undefined>;
+          const target = component === 'actor' ? (a as unknown as Record<string, unknown>) : a[component];
+          if (component === 'actor' && key === 'id') {
+            // Ids must stay ascending; move the last actor's id up instead.
+            const last = s.actors[s.actors.length - 1]!;
+            last.id += 1;
+            expect(hashWorldState(s), 'actor.id').not.toBe(hash0);
+            covered.add('actor.id');
+            continue;
+          }
+          // Components and optional fields an actor does not have are covered by another actor.
+          if (target?.[key] === undefined) continue;
+          bump(target, key);
+          expect(hashWorldState(s), `${component}.${key} on actor ${index}`).not.toBe(hash0);
+          covered.add(`${component}.${key}`);
+        }
+      }
+    }
+  }
+
+  it('every hashed actor and component field, on a moving tank and rifleman and in a fight', () => {
     const s0 = fresh();
     const tank = s0.actors.findIndex((a) => a.pos?.spot === undefined && (a.mobile?.path.length ?? 0) > 0);
     const rifle = s0.actors.findIndex((a) => a.pos?.spot !== undefined && (a.mobile?.path.length ?? 0) > 0);
@@ -215,30 +255,16 @@ describe('hash coverage', () => {
     expect(rifle).toBeGreaterThanOrEqual(0);
     const covered = new Set<string>();
     const wanted = new Set<string>();
-    for (const index of [tank, rifle]) {
-      for (const [component, fields] of Object.entries(ACTOR_HASH_COVERAGE)) {
-        for (const [key, how] of Object.entries(fields as Record<string, string>)) {
-          if (how !== 'hashed') continue;
-          wanted.add(`${component}.${key}`);
-          const s = fresh();
-          const a = s.actors[index]! as unknown as Record<string, Record<string, unknown>>;
-          const target = component === 'actor' ? (a as unknown as Record<string, unknown>) : a[component]!;
-          if (component === 'actor' && key === 'id') {
-            // Ids must stay ascending; move the last actor's id up instead.
-            const last = s.actors[s.actors.length - 1]!;
-            last.id += 1;
-            expect(hashWorldState(s), 'actor.id').not.toBe(baseHash);
-            covered.add('actor.id');
-            continue;
-          }
-          // Optional fields a unit does not have (a tank's infantry spot) are covered by the other unit.
-          if (target[key] === undefined) continue;
-          bump(target, key);
-          expect(hashWorldState(s), `${component}.${key} on actor ${index}`).not.toBe(baseHash);
-          covered.add(`${component}.${key}`);
-        }
-      }
-    }
+    coverActors(fresh, [tank, rifle], covered, wanted);
+    // Card 302: an attacker with an order, and a shell in flight.
+    const fight = fightWorld();
+    const f0 = fight.state;
+    const attacker = f0.actors.findIndex((a) => a.attack !== undefined);
+    const shell = f0.actors.findIndex((a) => a.projectile !== undefined);
+    expect(attacker).toBeGreaterThanOrEqual(0);
+    expect(shell).toBeGreaterThanOrEqual(0);
+    const text = JSON.stringify(serialize(f0, rules));
+    coverActors(() => deserialize(JSON.parse(text), rules), [attacker, shell], covered, wanted);
     expect([...covered].sort()).toEqual([...wanted].sort());
   });
 });

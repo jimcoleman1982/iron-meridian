@@ -152,6 +152,28 @@ export function orderMove(world: World, a: Actor, goal: number): void {
   requestPath(world.state, a);
 }
 
+/**
+ * Ends a move order early (card 302: an attacker in range): a unit between
+ * cells finishes the step and stops on the next center; a unit standing on
+ * a center stops at once, without a moveArrived event.
+ */
+export function haltMove(a: Actor): void {
+  const m = a.mobile;
+  if (!m || m.dest < 0) return;
+  m.path = [];
+  m.partial = false;
+  m.pathPending = false;
+  m.blockedTicks = 0;
+  m.repaths = 0;
+  m.avoid = -1;
+  if (m.nextCell >= 0) {
+    m.dest = m.nextCell;
+    return;
+  }
+  m.dest = -1;
+  m.sub = 0;
+}
+
 function standingStill(state: WorldState, id: number): boolean {
   const m = getActor(state, id)?.mobile;
   return !(m && (m.dest >= 0 || m.nextCell >= 0));

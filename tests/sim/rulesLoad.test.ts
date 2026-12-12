@@ -10,7 +10,13 @@ import {
   speedToLeptonsPerTick,
 } from '../../src/sim/rules/load';
 import type { RawContent } from '../../src/sim/rules/schema';
-import { readContent } from '../../tools/validate-rules';
+import { readFileSync } from 'node:fs';
+import { CONTENT_DIR, readContent as readDefs } from '../../tools/validate-rules';
+
+/** The content files on disk, with the turret geometry (card 302) that the rules validator does not read. */
+function readContent(): RawContent {
+  return { ...readDefs(), barrels: JSON.parse(readFileSync(`${CONTENT_DIR}barrels.json`, 'utf8')) as unknown };
+}
 
 describe('runtime rules loader', () => {
   it('round-trips the content files with the right counts', () => {
@@ -38,6 +44,26 @@ describe('runtime rules loader', () => {
   it('the bundled (static import) content equals the files on disk', () => {
     expect(defaultRules()).toEqual(loadRules(readContent()));
     expect(BUNDLED_CONTENT.units).toEqual(readContent().units);
+  });
+
+  it('turns the barrel data into lepton muzzle offsets per barrel and facing (card 302)', () => {
+    const r = defaultRules();
+    const tank = r.barrels.light_tank!;
+    expect(tank.dx).toHaveLength(64);
+    // Facing north: mount (0, -3) px plus tip (0, -12) px is 15 px north, 160 leptons.
+    expect(tank.dx[0]).toBe(0);
+    expect(tank.dy[0]).toBe(-160);
+    // One barrel: both rows match. The twin cannon's two barrels sit either side.
+    expect(tank.dx.slice(32)).toEqual(tank.dx.slice(0, 32));
+    const twin = r.barrels.heavy_tank!;
+    expect(twin.dx[0]).toBeLessThan(0);
+    expect(twin.dx[32]).toBeGreaterThan(0);
+    expect(r.barrels.artillery).toBeUndefined();
+  });
+
+  it('refuses barrel data for a unit that does not exist', () => {
+    const raw = { ...readContent(), barrels: { source: 'ours', units: { no_such_unit: { mount: [0, 0], tips: Array.from({ length: 32 }, () => [0, 0]) } } } };
+    expect(() => loadRules(raw)).toThrow(RulesLoadError);
   });
 
   it('converts cells to leptons and speed to leptons per tick once', () => {

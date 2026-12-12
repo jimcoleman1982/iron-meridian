@@ -7,7 +7,7 @@
  * so a changed map is never served stale from the immutable asset cache.
  */
 import type { PlayerId } from '../core/ids';
-import { FACING_EAST } from '../core/fixed';
+import { FACING_EAST, FACING_WEST } from '../core/fixed';
 import type { Command, CommandInput } from '../sim/commands';
 import { SimEventBus } from '../sim/events';
 import { INFANTRY_SPOTS } from '../sim/map/cells';
@@ -127,11 +127,21 @@ export const TEST_FORCE: readonly { def: string; count: number }[] = [
 ];
 
 /**
+ * The card 302 enemy for player 1 on the dev map, across the river around
+ * the second start, so a fight can be ordered: 6 light tanks, 6 riflemen.
+ * They hold still and do not shoot back until card 303 gives units missions.
+ */
+export const ENEMY_FORCE: readonly { def: string; count: number }[] = [
+  { def: 'light_tank', count: 6 },
+  { def: 'rifle_infantry', count: 6 },
+];
+
+/**
  * Spawn commands for a force arranged around a cell: each unit gets its
  * cell from the same spread a group move uses (a whole cell per vehicle,
  * five riflemen per cell), so the force starts packed and tidy.
  */
-export function forceSpawnCommands(world: World, owner: PlayerId, center: number, force = TEST_FORCE): Command[] {
+export function forceSpawnCommands(world: World, owner: PlayerId, center: number, force = TEST_FORCE, facing = FACING_EAST): Command[] {
   const rules = world.rules;
   const map = world.state.map;
   const list: { def: string; infantry: boolean; kind: number }[] = [];
@@ -151,7 +161,7 @@ export function forceSpawnCommands(world: World, owner: PlayerId, center: number
   const out: Command[] = [];
   list.forEach((u, i) => {
     const cell = cells[i] ?? -1;
-    if (cell >= 0) out.push({ t: 'spawn', def: u.def, owner, cell, facing: FACING_EAST });
+    if (cell >= 0) out.push({ t: 'spawn', def: u.def, owner, cell, facing });
   });
   return out;
 }
@@ -159,12 +169,17 @@ export function forceSpawnCommands(world: World, owner: PlayerId, center: number
 /**
  * A game on a map with one player per start (factions alternate west and
  * east). Card 203 setup: player 0 gets the test force around its start.
+ * Card 302: player 1 gets the enemy force around the second start.
  */
 export function createGame(map: GameMap, rules: Rules = defaultRules(), seed = DEFAULT_SEED): Game {
   const world = newSkirmishWorld(map, rules, seed);
   const game = new Game(world, 0, new ReplayRecorder(map.id, seed, rules.hash));
   const start = map.starts[0];
   if (start) for (const cmd of forceSpawnCommands(world, 0, start.cell)) game.enqueue({ tick: 0, player: 0, cmd });
+  const enemy = map.starts[1];
+  if (enemy && world.state.players[1]) {
+    for (const cmd of forceSpawnCommands(world, 1, enemy.cell, ENEMY_FORCE, FACING_WEST)) game.enqueue({ tick: 0, player: 1, cmd });
+  }
   return game;
 }
 

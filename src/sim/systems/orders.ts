@@ -15,6 +15,7 @@ import { DAMAGE_OVERRIDES } from '../rules/schema';
 import { addActor, getActor } from '../world';
 import { applyDamage } from './damage';
 import { isInfantry, orderMove } from './movement';
+import { newWeapon, orderAttack } from './weapons';
 
 function inGrid(world: World, cell: number): boolean {
   return Number.isInteger(cell) && cell >= 0 && cell < world.state.map.w * world.state.map.h;
@@ -61,6 +62,9 @@ function spawn(world: World, cmd: Extract<Command, { t: 'spawn' }>): void {
     facing: normFacing(Number.isInteger(cmd.facing) ? (cmd.facing ?? 0) : 0),
     health: { hp: def.hp, max: def.hp },
   });
+  if (def.turret) actor.turretFacing = actor.facing;
+  const weapon = newWeapon(def);
+  if (weapon) actor.weapon = weapon;
   if (def.maxSpeed > 0) {
     actor.mobile = {
       loco: def.loco,
@@ -89,6 +93,7 @@ function move(world: World, player: number, cmd: Extract<Command, { t: 'move' }>
   for (const id of ids) {
     const a = getActor(world.state, id);
     if (!a || a.dead || a.owner !== player || !a.mobile) continue;
+    delete a.attack;
     orderMove(world, a, cmd.cell);
   }
 }
@@ -125,6 +130,7 @@ function moveGroup(world: World, player: number, cmd: Extract<Command, { t: 'mov
     room: (cell) => cellRoom(world, player, inGroup, cell),
   });
   movers.forEach((a, i) => {
+    delete a.attack;
     const dest = dests[i] ?? -1;
     if (dest >= 0) orderMove(world, a, dest);
   });
@@ -148,6 +154,35 @@ function cellRoom(world: World, player: number, inGroup: ReadonlySet<number>, ce
     others++;
   }
   return { vehicle: others === 0, infantry: INFANTRY_SPOTS - others };
+}
+
+/**
+ * Attack (card 302): an actor target or a cell (force fire), not both. Each
+ * listed armed unit the player owns gets the order; a unit never attacks
+ * itself. The target may be anyone's, as force fire allows.
+ */
+function attack(world: World, player: number, cmd: Extract<Command, { t: 'attack' }>): void {
+  if (!Array.isArray(cmd.ids)) return;
+  const state = world.state;
+  const hasTarget = cmd.target !== undefined;
+  if (hasTarget === (cmd.cell !== undefined)) return;
+  let target = NO_ACTOR;
+  let cell = -1;
+  if (hasTarget) {
+    if (!Number.isInteger(cmd.target)) return;
+    const t = getActor(state, cmd.target!);
+    if (!t?.pos || !t.health || t.dead || t.projectile) return;
+    target = t.id;
+  } else {
+    if (!inGrid(world, cmd.cell!)) return;
+    cell = cmd.cell!;
+  }
+  const ids = [...new Set(cmd.ids)].filter((id) => Number.isInteger(id)).sort((a, b) => a - b);
+  for (const id of ids) {
+    const a = getActor(state, id);
+    if (!a || a.dead || a.owner !== player || !a.weapon || a.id === target) continue;
+    orderAttack(a, target, cell);
+  }
 }
 
 const isOverride = (v: unknown): v is (typeof DAMAGE_OVERRIDES)[number] => (DAMAGE_OVERRIDES as readonly unknown[]).includes(v);
@@ -175,6 +210,9 @@ export function executeCommand(world: World, sc: ScheduledCommand): void {
       break;
     case 'moveGroup':
       moveGroup(world, sc.player, cmd);
+      break;
+    case 'attack':
+      attack(world, sc.player, cmd);
       break;
     case 'damage':
       debugDamage(world, cmd);

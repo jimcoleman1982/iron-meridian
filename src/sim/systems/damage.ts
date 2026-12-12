@@ -350,7 +350,8 @@ export function removeDeadActors(world: World): void {
   for (let i = 0; i < list.length; i++) {
     const a = list[i]!;
     if (a.dead) {
-      releaseOccupancy(world, a);
+      // Projectiles hold no cells.
+      if (!a.projectile) releaseOccupancy(world, a);
       continue;
     }
     list[kept++] = a;

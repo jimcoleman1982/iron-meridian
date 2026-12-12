@@ -14,8 +14,8 @@ function sampleWorld(): HashableWorld {
       { id: 2, credits: 9500, ore: 0, firepowerPercent: 100, armorPercent: 100 },
     ],
     actors: [
-      { id: 1, typeIndex: 0, owner: 1, x: 2688, y: 2688, cell: 110, spot: 0, height: 0, facing: 64, hp: 50, maxHp: 50 },
-      { id: 4, typeIndex: 1, owner: 2, x: 5000, y: 1200, cell: 260, spot: -1, height: 0, facing: 200, hp: 300, maxHp: 400 },
+      { id: 1, typeIndex: 0, owner: 1, x: 2688, y: 2688, cell: 110, spot: 0, height: 0, facing: 64, hp: 50, maxHp: 50, turretFacing: -1 },
+      { id: 4, typeIndex: 1, owner: 2, x: 5000, y: 1200, cell: 260, spot: -1, height: 0, facing: 200, hp: 300, maxHp: 400, turretFacing: 32 },
     ],
     ore: Uint8Array.from([0, 0, 3, 11, 0, 7]),
   };

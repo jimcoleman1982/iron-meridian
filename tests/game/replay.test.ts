@@ -73,7 +73,8 @@ describe('replays recorded from a live game', () => {
     }
     const replay = JSON.parse(JSON.stringify(game.exportReplay('test'))) as Replay;
     expect(replay).toMatchObject({ description: 'test', map: 'dev-flat', ticks: 400, hashEvery: 30, rulesHash: rules.hash });
-    expect(replay.commands.filter((c) => c.cmd.t === 'spawn')).toHaveLength(30);
+    // The 30-unit test force and player 1's 12-unit enemy force (card 302).
+    expect(replay.commands.filter((c) => c.cmd.t === 'spawn')).toHaveLength(42);
     expect(replay.hashes).toHaveLength(13);
     expect(replayFileName(replay)).toBe('iron-meridian-replay-dev-flat-t400.json');
     const result = playReplay(replay);

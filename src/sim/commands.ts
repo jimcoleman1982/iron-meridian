@@ -22,6 +22,12 @@ export type Command =
    */
   | { t: 'moveGroup'; ids: ActorId[]; cell: number }
   /**
+   * Attack (card 302): each armed unit closes to range of the target actor
+   * and fires on cooldown, or fires on a cell (force fire) when `cell` is
+   * given instead. A later move order cancels it.
+   */
+  | { t: 'attack'; ids: ActorId[]; target?: ActorId; cell?: number }
+  /**
    * Debug only (card 301): one hit on one actor through applyDamage. The sim
    * refuses it unless the rules have `debugCommands` on, which only tests
    * and debug builds do. `distance` defaults to 0 (a direct hit), `source`

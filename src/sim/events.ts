@@ -24,6 +24,14 @@ export type SimEvent =
   | (At & { kind: 'damaged'; victim: ActorId; attacker: ActorId; amount: number })
   /** The victim reached 0 HP; it leaves the actor list at the end of the tick. attacker as for damaged. */
   | (At & { kind: 'destroyed'; victim: ActorId; attacker: ActorId })
+  /**
+   * A weapon fired (card 302). x, y is the muzzle point in leptons; barrel
+   * is 0 or 1 (two-shooters alternate); projectile is the new projectile
+   * actor, 0 for a shot that hit at once.
+   */
+  | (At & { kind: 'fired'; id: ActorId; weapon: string; x: number; y: number; barrel: number; target: ActorId; projectile: ActorId })
+  /** A shot landed at x, y in leptons (card 302): where a projectile burst or a hitscan shot struck. */
+  | (At & { kind: 'impact'; weapon: string; source: ActorId; x: number; y: number })
   | (At & { kind: 'unitProduced'; id: ActorId; owner: PlayerId; defId: string })
   /** A structure finished building and waits for placement. */
   | (At & { kind: 'structureReady'; owner: PlayerId; defId: string })
@@ -45,6 +53,8 @@ export const SIM_EVENT_KINDS = [
   'moveArrived',
   'damaged',
   'destroyed',
+  'fired',
+  'impact',
   'unitProduced',
   'structureReady',
   'harvesterIdle',

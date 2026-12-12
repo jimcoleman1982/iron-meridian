@@ -78,6 +78,69 @@ export interface Mobile {
   sub: number;
 }
 
+/**
+ * The weapon state of an armed unit (card 302). The weapons themselves
+ * (primary, secondary, range, rate of fire, burst) are read from the def;
+ * only what changes in play lives here.
+ */
+export interface Weapon {
+  /** Ticks until the next shot may fire; 0 when ready. */
+  rearm: number;
+  /**
+   * Barrel that fires next, 0 or 1. A two-shooter (primary equals
+   * secondary, or burst above 1) alternates barrels; others stay on 0.
+   */
+  barrel: number;
+  /** Shots left, -1 for unlimited. */
+  ammo: number;
+  /** Ticks spent reloading toward the next round (finite ammo only). */
+  reload: number;
+  /** Ticks left before a unit that must stop to fire may fire after halting. */
+  setup: number;
+}
+
+/**
+ * An attack order (card 302; the full mission machine is card 303): an
+ * actor to attack, or a cell for force fire.
+ */
+export interface AttackOrder {
+  /** Actor to attack, 0 (NO_ACTOR) when the order is a cell. */
+  target: ActorId;
+  /** Cell to fire on, -1 when the order is an actor. */
+  cell: number;
+  /** Cell the unit last asked a path to while closing in, -1 for none. */
+  goal: number;
+  /** Ticks before an attacker that stopped short may ask for a new path. */
+  wait: number;
+}
+
+/**
+ * A projectile in flight (card 302). The projectile is an actor with a
+ * position (height for arcing shells) and a facing (its flight direction).
+ */
+export interface Projectile {
+  /** Weapon index in Rules.weapons: damage, warhead, projectile type. */
+  weapon: number;
+  /** Actor that fired it, 0 when none. */
+  source: ActorId;
+  /** Actor it was fired at (homing follows it), 0 for a cell. */
+  target: ActorId;
+  /** Aim point in leptons. A homing projectile moves it with its target each tick. */
+  tx: number;
+  ty: number;
+  /** Miss offset from the target's center, kept while homing. */
+  ox: number;
+  oy: number;
+  /** Ground speed in leptons per tick. */
+  speed: number;
+  /** Ticks of flight left; at 0 it bursts where it is. */
+  fuse: number;
+  /** Ticks flown. */
+  age: number;
+  /** Arcing: climb this tick in leptons (falls by gravity each tick). 0 for flat shots. */
+  riser: number;
+}
+
 /** A queued path search (src/sim/path/pathQueue.ts). */
 export interface PathRequest {
   id: ActorId;
@@ -97,6 +160,14 @@ export interface Actor {
   facing?: number;
   health?: Health;
   mobile?: Mobile;
+  /** Turret facing, 0..255, for units whose def has a turret (card 302). */
+  turretFacing?: number;
+  /** Armed units (card 302). */
+  weapon?: Weapon;
+  /** The current attack order, if any (card 302). */
+  attack?: AttackOrder;
+  /** Present only on projectile actors (card 302). */
+  projectile?: Projectile;
   /**
    * Set when the actor is destroyed (hp reached 0). It stays in the list,
    * ignored by every system, until the end of the tick, when it is removed

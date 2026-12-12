@@ -88,6 +88,15 @@ describe('click selection', () => {
   });
 });
 
+describe('attack on click (card 302)', () => {
+  it('a click on an enemy with armed units selected sends attack for the armed ones', () => {
+    const s = scene();
+    expect(resolveLeftClick(s, 0, [1, 2, 4], px(5), px(1))).toEqual({ kind: 'order', cmd: { t: 'attack', ids: [1, 2, 4], target: 8 } });
+    // Nothing selected: nothing happens; the enemy is never selected.
+    expect(resolveLeftClick(s, 0, [], px(5), px(1))).toEqual({ kind: 'none' });
+  });
+});
+
 describe('box selection', () => {
   it('a drag counts only past 4 px', () => {
     expect(isDrag(10, 10, 14, 14)).toBe(false);
@@ -175,7 +184,7 @@ describe('control groups', () => {
 });
 
 describe('the session test force', () => {
-  it('spawns 10 medium tanks, 10 light tanks and 10 riflemen for player 0 only, no two vehicles sharing a cell', () => {
+  it('spawns 10 medium tanks, 10 light tanks and 10 riflemen for player 0, no two vehicles sharing a cell', () => {
     const map = mapFromAscii(`
       . . . . . . . . . . . .
       . . . . . . . . . . . .
@@ -186,10 +195,9 @@ describe('the session test force', () => {
       . . . . . . . . . . . 2`);
     const game = createGame(map);
     game.step();
-    const actors = game.world.state.actors;
+    const actors = game.world.state.actors.filter((a) => a.owner === 0);
     expect(actors).toHaveLength(30);
     expect(TEST_FORCE.reduce((n, f) => n + f.count, 0)).toBe(30);
-    expect(actors.every((a) => a.owner === 0)).toBe(true);
     const count = (def: string): number => actors.filter((a) => a.defId === def).length;
     expect([count('medium_tank'), count('light_tank'), count('rifle_infantry')]).toEqual([10, 10, 10]);
     const vehicleCells = actors.filter((a) => a.pos!.spot === undefined).map((a) => a.pos!.cell);
@@ -197,6 +205,22 @@ describe('the session test force', () => {
     const infantryCells = actors.filter((a) => a.pos!.spot !== undefined).map((a) => a.pos!.cell);
     expect(new Set(infantryCells).size).toBe(2);
     for (const c of new Set(infantryCells)) expect(vehicleCells).not.toContain(c);
+  });
+
+  it('player 1 gets the card 302 enemy force at the second start: 6 light tanks and 6 riflemen', () => {
+    const map = mapFromAscii(`
+      . . . . . . . . . . . .
+      . 1 . . . . . . . . . .
+      . . . . . . . . . . . .
+      . . . . . . . . . . . .
+      . . . . . . . . . . . .
+      . . . . . . . . . 2 . .
+      . . . . . . . . . . . .`);
+    const game = createGame(map);
+    game.step();
+    const enemy = game.world.state.actors.filter((a) => a.owner === 1);
+    expect(enemy.filter((a) => a.defId === 'light_tank')).toHaveLength(6);
+    expect(enemy.filter((a) => a.defId === 'rifle_infantry')).toHaveLength(6);
   });
 
   it('an issued group move applies on the tick after the next', () => {

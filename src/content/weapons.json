@@ -194,26 +194,30 @@
     "damage": 150,
     "rof": 65,
     "range": 6,
+    "minRange": 3,
     "projectile": "ballistic_shell",
     "speed": 12,
     "warhead": "high_explosive",
     "targets": ["ground", "naval"],
     "tags": ["artillery", "explosive"],
     "voiceAliases": ["howitzer", "shell"],
-    "source": "ra1-rules"
+    "source": "ra1-rules",
+    "note": "minRange 3 cells is ours and applies only with the weaponMinRange flag on; the original had no minimum range (research/10 section 2.4)."
   },
   {
     "id": "heavy_rocket",
     "damage": 600,
     "rof": 400,
     "range": 10,
+    "minRange": 3,
     "projectile": "long_range_rocket",
     "speed": 25,
     "warhead": "high_explosive",
     "targets": ["ground", "naval"],
     "tags": ["rocket", "artillery", "explosive"],
     "voiceAliases": ["heavy rocket", "ballistic rocket"],
-    "source": "ra1-rules"
+    "source": "ra1-rules",
+    "note": "minRange 3 cells is ours and applies only with the weaponMinRange flag on; the original had no minimum range (research/10 section 2.4)."
   },
   {
     "id": "machine_gun",

@@ -40,11 +40,13 @@ async function boot(): Promise<void> {
     let actors: ActorLayer;
     // New layers for a world: a fresh actor layer also means fresh interpolation state.
     const attach = (state: WorldState): void => {
-      const layers = renderer.attachWorld(state, selection, groups);
+      const layers = renderer.attachWorld(state, selection, groups, game.world.rules);
       actors = layers.actors;
       layers.marks.drag = mouse;
     };
     attach(game.world.state);
+    // Muzzle flashes come from the sim's fired events (card 302).
+    game.bus.on('fired', (e) => actors.flash(e));
     const loop = new GameLoop(() => {
       actors.capture();
       game.step();

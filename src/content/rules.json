@@ -87,7 +87,19 @@
       "value": 32,
       "source": "ours",
       "note": "A vehicle keeps driving into the next cell while it turns when the turn is at most this many facing units (32 is 45 degrees), standing in for the original's curved track tables; larger turns stop first as the original does. 0 makes every turn stop"
-    }
+    },
+    "scatterDistanceDivisor": {"value": 16, "source": "ra1-code", "note": "Inaccurate shots miss by up to distance / 16 - 64 leptons (research/02 section 2.2)"},
+    "scatterDistanceOffset": {"value": 64, "source": "ra1-code"},
+    "arcingScatterMaxLeptons": {"value": 512, "source": "ra1-rules", "note": "2 cells; the code caps arcing shells with the homing scatter value"},
+    "straightScatterMaxLeptons": {"value": 256, "source": "ra1-rules", "note": "1 cell; the code caps straight shots with the ballistic scatter value"},
+    "projectileFuseExtraTicks": {"value": 4, "source": "ra1-code", "note": "A projectile's fuse is distance / speed plus this many ticks"},
+    "arcSpeedDistanceDivisor": {"value": 32, "source": "ra1-code", "note": "Arcing ground speed is weapon speed plus distance / 32 leptons per tick"},
+    "arcMinSpeed": {"value": 25, "source": "ra1-code"},
+    "arcMinRiser": {"value": 10, "source": "ra1-code", "note": "Smallest launch climb of an arcing shell, leptons per tick"},
+    "noMovingFireSetupDivisor": {"value": 4, "source": "ra1-code", "note": "A unit that must stop to fire waits rate of fire / 4 ticks after it halts"},
+    "turretRotBonus": {"value": 1, "source": "ra1-code", "note": "A turret turns at the unit's ROT plus this"},
+    "directHitLeptons": {"value": 128, "source": "ours", "note": "A projectile that lands this close to its target counts as a direct hit (aircraft, spread 0 warheads, damage overrides)"},
+    "attackRetryTicks": {"value": 8, "source": "ours", "note": "An attacker that stopped short of range asks for a new path toward its target at most this often"}
   },
   "flags": {
     "buildQueue": {"value": false, "source": "ra1-code", "note": "one item per production category"},
@@ -122,6 +134,11 @@
       "value": false,
       "source": "ours",
       "note": "card 301: the sim refuses debug commands (such as damage) unless this is true; tests and debug builds load the rules with it on"
+    },
+    "weaponMinRange": {
+      "value": false,
+      "source": "ours",
+      "note": "card 302: weapons with a minRange (artillery and the rocket battery) refuse to fire inside it and back off a cell. The original had no minimum range (research/10 section 2.4), so this is off"
     },
     "defaultCredits": {
       "value": 10000,

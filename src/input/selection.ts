@@ -94,6 +94,21 @@ export function unitAt(state: WorldState, player: PlayerId, wx: number, wy: numb
   return found;
 }
 
+/**
+ * The topmost other player's unit or structure under a world pixel, or
+ * undefined (card 302: a simple hover test until the cursor resolver, card
+ * 502). Projectiles never count.
+ */
+export function enemyAt(state: WorldState, player: PlayerId, wx: number, wy: number): ActorId | undefined {
+  let found: ActorId | undefined;
+  for (const a of state.actors) {
+    if (a.owner === player || !a.health || a.projectile) continue;
+    const b = hitBox(a);
+    if (b && wx >= b.x0 && wx < b.x1 && wy >= b.y0 && wy < b.y1) found = a.id;
+  }
+  return found;
+}
+
 export interface Rect {
   x0: number;
   y0: number;
@@ -155,6 +170,15 @@ export function resolveLeftClick(
   if (unit !== undefined) {
     if (!shift) return { kind: 'select', ids: [unit] };
     return { kind: 'select', ids: selected.includes(unit) ? selected.filter((id) => id !== unit) : [...selected, unit] };
+  }
+  const enemy = enemyAt(state, player, wx, wy);
+  if (enemy !== undefined) {
+    // Card 302: selected armed units attack the clicked enemy.
+    const armed = selected.filter((id) => {
+      const a = getActor(state, id);
+      return a !== undefined && a.owner === player && a.weapon !== undefined;
+    });
+    if (armed.length > 0) return { kind: 'order', cmd: { t: 'attack', ids: armed, target: enemy } };
   }
   const ids = movers(state, player, selected);
   if (ids.length === 0) return { kind: 'none' };

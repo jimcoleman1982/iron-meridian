@@ -4,15 +4,26 @@
  * real sprite sheets arrive (Phase 6). Infantry draw at half size on their
  * sub-cell spots (card 203). Selection marks live in selectionLayer.ts.
  *
+ * Card 302 adds, on one Graphics layer above the units: a placeholder
+ * turret (a small block and a barrel) at the body position plus the
+ * turret's mount offset, pointing along the turret facing, with the barrel
+ * ending at the barrel tip from Rules.barrels (the atlas data); projectiles
+ * as 2 x 2 dots (no projectile sprites exist in the atlas yet), raised by
+ * their height with a dark dot on the ground under arcing shells; and a
+ * 3-frame muzzle flash at the muzzle point of each `fired` event. Health
+ * changes are not drawn yet (card 304).
+ *
  * Smooth motion: before each sim tick the layer records every actor's
  * position, and each display frame draws at prev + (current - prev) x alpha,
  * where alpha comes from the fixed-step loop. The sim is never touched; this
  * file only reads state.
  */
-import { Container, Rectangle, Sprite, Texture } from 'pixi.js';
+import { Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
 import { CELL_PX, LEPTONS_PER_CELL, facingTo32 } from '../core/fixed';
 import type { ActorId } from '../core/ids';
-import type { WorldState } from '../sim/types';
+import type { SimEventOf } from '../sim/events';
+import type { Rules } from '../sim/rules/load';
+import type { Actor, WorldState } from '../sim/types';
 
 export const ARROW_FRAMES = 32;
 export const ARROW_SIZE = CELL_PX;
@@ -133,17 +144,109 @@ export interface ActorLayerStats {
 /** Infantry draw the placeholder arrow at half size so five fit a cell on their spots. */
 const INFANTRY_SCALE = 0.5;
 
+/** What the actor layer reads from the rules: turret geometry. */
+export type ActorLayerRules = Pick<Rules, 'barrels' | 'projectileById'>;
+
+/** Barrel length in pixels for a turreted unit with no barrel data. */
+const DEFAULT_BARREL_PX = 8;
+
+/**
+ * Turret placeholder geometry in world pixels: the mount point (body
+ * position plus mount offset) and the barrel tip for a turret facing.
+ */
+export function turretPoints(
+  rules: ActorLayerRules,
+  defId: string,
+  bodyX: number,
+  bodyY: number,
+  turretFacing: number,
+): { mx: number; my: number; tx: number; ty: number } {
+  const b = rules.barrels[defId];
+  const f = facingTo32(turretFacing);
+  if (!b) {
+    const angle = (f / 32) * Math.PI * 2;
+    return { mx: bodyX, my: bodyY, tx: bodyX + Math.sin(angle) * DEFAULT_BARREL_PX, ty: bodyY - Math.cos(angle) * DEFAULT_BARREL_PX };
+  }
+  const mx = bodyX + b.mountPx[0];
+  const my = bodyY + b.mountPx[1];
+  const tip = b.tipsPx[f] ?? [0, 0];
+  return { mx, my, tx: mx + tip[0], ty: my + tip[1] };
+}
+
+/** Placeholder dot color per projectile type. */
+export function projectileColor(defId: string): number {
+  if (defId === 'cannon_shell') return 0xf8f0b0;
+  if (defId === 'fireball') return 0xff6020;
+  if (defId === 'ballistic_shell' || defId === 'lobbed_grenade' || defId === 'depth_charge') return 0xd8d8d8;
+  if (defId === 'heat_seeker' || defId === 'laser_guided' || defId === 'aa_missile' || defId === 'long_range_rocket') return 0xffa040;
+  return 0xffffff;
+}
+
+/** Muzzle flash: frame length in ms, and (color, radius) per frame. */
+export const FLASH_FRAME_MS = 67;
+export const FLASH_FRAMES: readonly { color: number; radius: number }[] = [
+  { color: 0xfff8c0, radius: 3 },
+  { color: 0xffc040, radius: 2 },
+  { color: 0xd04010, radius: 1 },
+];
+
+/** Flash frame for an age in ms, or -1 when it is over. */
+export function flashFrame(ageMs: number): number {
+  const f = Math.floor(ageMs / FLASH_FRAME_MS);
+  return f >= 0 && f < FLASH_FRAMES.length ? f : -1;
+}
+
 export class ActorLayer {
   readonly container = new Container();
   private readonly units = new Container();
+  /** Turrets, projectiles and muzzle flashes, redrawn every frame. */
+  private readonly fx = new Graphics();
+  private readonly flashes: { x: number; y: number; born: number }[] = [];
   private readonly framesByOwner: Texture[][] = [];
   private readonly sprites = new Map<ActorId, Sprite>();
   private readonly prev = new Map<ActorId, { x: number; y: number }>();
   private alpha = 1;
   private drawn = 0;
 
-  constructor(private readonly state: WorldState) {
-    this.container.addChild(this.units);
+  constructor(
+    private readonly state: WorldState,
+    private readonly rules: ActorLayerRules | null = null,
+    private readonly now: () => number = () => performance.now(),
+  ) {
+    this.container.addChild(this.units, this.fx);
+  }
+
+  /** Starts a muzzle flash for a `fired` event (the muzzle point is in leptons). */
+  flash(e: SimEventOf<'fired'>): void {
+    this.flashes.push({ x: toPx(e.x), y: toPx(e.y), born: this.now() });
+  }
+
+  private drawTurret(a: Actor, x: number, y: number): void {
+    if (!this.rules || a.turretFacing === undefined) return;
+    const p = turretPoints(this.rules, a.defId, x, y, a.turretFacing);
+    const color = OWNER_COLORS[a.owner] ?? OWNER_COLORS[OWNER_COLORS.length - 1]!;
+    this.fx.moveTo(p.mx, p.my).lineTo(p.tx, p.ty).stroke({ width: 2, color: OUTLINE });
+    this.fx.rect(p.mx - 2, p.my - 2, 4, 4).fill(OUTLINE);
+    this.fx.rect(p.mx - 1, p.my - 1, 2, 2).fill(color);
+  }
+
+  private drawProjectile(a: Actor, x: number, y: number): void {
+    const h = toPx(a.pos?.height ?? 0);
+    if (h > 0) this.fx.rect(Math.round(x) - 1, Math.round(y) - 1, 2, 2).fill({ color: 0x000000, alpha: 0.5 });
+    this.fx.rect(Math.round(x) - 1, Math.round(y - h) - 1, 2, 2).fill(projectileColor(a.defId));
+  }
+
+  private drawFlashes(): void {
+    const t = this.now();
+    let kept = 0;
+    for (const f of this.flashes) {
+      const frame = flashFrame(t - f.born);
+      if (frame < 0) continue;
+      this.flashes[kept++] = f;
+      const look = FLASH_FRAMES[frame]!;
+      this.fx.circle(f.x, f.y, look.radius).fill(look.color);
+    }
+    this.flashes.length = kept;
   }
 
   /** Records every actor's position; call right before each sim tick. */
@@ -190,8 +293,16 @@ export class ActorLayer {
     const margin = CELL_PX;
     const live = new Set<ActorId>();
     let drawn = 0;
+    this.fx.clear();
+    const inView = (x: number, y: number): boolean =>
+      x > viewX - margin && y > viewY - margin && x < viewX + viewW + margin && y < viewY + viewH + margin;
     for (const a of this.state.actors) {
       if (!a.pos) continue;
+      if (a.projectile) {
+        const at = this.drawPosition(a.id, a.pos.x, a.pos.y);
+        if (inView(at.x, at.y) && !this.rules?.projectileById[a.defId]?.invisible) this.drawProjectile(a, at.x, at.y);
+        continue;
+      }
       live.add(a.id);
       let sprite = this.sprites.get(a.id);
       if (!sprite) {
@@ -202,13 +313,15 @@ export class ActorLayer {
         this.sprites.set(a.id, sprite);
       }
       const at = this.drawPosition(a.id, a.pos.x, a.pos.y);
-      const visible = at.x > viewX - margin && at.y > viewY - margin && at.x < viewX + viewW + margin && at.y < viewY + viewH + margin;
+      const visible = inView(at.x, at.y);
       sprite.visible = visible;
       if (!visible) continue;
       drawn++;
       sprite.texture = this.frames(a.owner)[facingTo32(a.facing ?? 0)]!;
       sprite.position.set(Math.round(at.x), Math.round(at.y));
+      this.drawTurret(a, Math.round(at.x), Math.round(at.y));
     }
+    this.drawFlashes();
     for (const [id, sprite] of this.sprites) {
       if (live.has(id)) continue;
       sprite.destroy();

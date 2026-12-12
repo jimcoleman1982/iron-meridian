@@ -18,7 +18,7 @@
 import { fnvBigInt, fnvBool, fnvInit, fnvInt, type Fnv } from '../core/hash';
 import type { RngState } from '../core/rng';
 import type { GameMap } from './map/types';
-import type { Actor, Health, Mobile, PlayerState, Position, WorldState } from './types';
+import type { Actor, AttackOrder, Health, Mobile, PlayerState, Position, Projectile, Weapon, WorldState } from './types';
 
 /**
  * How the hash treats a field:
@@ -114,6 +114,9 @@ export const ACTOR_HASH_COVERAGE: {
   readonly pos: { readonly [K in keyof Position]-?: HashCoverage };
   readonly health: { readonly [K in keyof Health]-?: HashCoverage };
   readonly mobile: { readonly [K in keyof Mobile]-?: HashCoverage };
+  readonly weapon: { readonly [K in keyof Weapon]-?: HashCoverage };
+  readonly attack: { readonly [K in keyof AttackOrder]-?: HashCoverage };
+  readonly projectile: { readonly [K in keyof Projectile]-?: HashCoverage };
 } = {
   // defId names the same def as typeIndex.
   // dead is never present between ticks (removed at the end of the tick it was set), and hp 0 says the same.
@@ -126,6 +129,11 @@ export const ACTOR_HASH_COVERAGE: {
     facing: 'hashed',
     health: 'component',
     mobile: 'component',
+    // Card 302.
+    turretFacing: 'hashed',
+    weapon: 'component',
+    attack: 'component',
+    projectile: 'component',
     dead: 'derived',
   },
   pos: { x: 'hashed', y: 'hashed', cell: 'hashed', spot: 'hashed', height: 'hashed' },
@@ -146,10 +154,25 @@ export const ACTOR_HASH_COVERAGE: {
     stepLength: 'hashed',
     sub: 'hashed',
   },
+  weapon: { rearm: 'hashed', barrel: 'hashed', ammo: 'hashed', reload: 'hashed', setup: 'hashed' },
+  attack: { target: 'hashed', cell: 'hashed', goal: 'hashed', wait: 'hashed' },
+  projectile: {
+    weapon: 'hashed',
+    source: 'hashed',
+    target: 'hashed',
+    tx: 'hashed',
+    ty: 'hashed',
+    ox: 'hashed',
+    oy: 'hashed',
+    speed: 'hashed',
+    fuse: 'hashed',
+    age: 'hashed',
+    riser: 'hashed',
+  },
 };
 
 /** Actor fields mixed into the hash, in this order. */
-export const ACTOR_HASH_FIELDS = ['id', 'typeIndex', 'owner', 'x', 'y', 'cell', 'spot', 'height', 'facing', 'hp', 'maxHp'] as const;
+export const ACTOR_HASH_FIELDS = ['id', 'typeIndex', 'owner', 'x', 'y', 'cell', 'spot', 'height', 'facing', 'hp', 'maxHp', 'turretFacing'] as const;
 
 export type HashedActorField = (typeof ACTOR_HASH_FIELDS)[number];
 
@@ -171,12 +194,39 @@ export const MOVE_HASH_FIELDS = [
 ] as const;
 export type HashedMoveField = (typeof MOVE_HASH_FIELDS)[number];
 
+/** Weapon, attack order and projectile fields mixed in, in these orders, when present (card 302). */
+export const WEAPON_HASH_FIELDS = ['rearm', 'barrel', 'ammo', 'reload', 'setup'] as const satisfies readonly (keyof Weapon)[];
+export const ATTACK_HASH_FIELDS = ['target', 'cell', 'goal', 'wait'] as const satisfies readonly (keyof AttackOrder)[];
+export const PROJECTILE_HASH_FIELDS = [
+  'weapon',
+  'source',
+  'target',
+  'tx',
+  'ty',
+  'ox',
+  'oy',
+  'speed',
+  'fuse',
+  'age',
+  'riser',
+] as const satisfies readonly (keyof Projectile)[];
+
 export type HashableActor = Readonly<Record<HashedActorField, number>> & {
   /** Present for movers. */
   readonly move?: Readonly<Record<HashedMoveField, number>>;
   /** A mover's remaining path cells, hashed after the move fields. */
   readonly path?: readonly number[];
+  /** Card 302 components, present when the actor has them. */
+  readonly weapon?: Readonly<Record<(typeof WEAPON_HASH_FIELDS)[number], number>>;
+  readonly attack?: Readonly<Record<(typeof ATTACK_HASH_FIELDS)[number], number>>;
+  readonly projectile?: Readonly<Record<(typeof PROJECTILE_HASH_FIELDS)[number], number>>;
 };
+
+function hashPart<F extends string>(h: Fnv, fields: readonly F[], part: Readonly<Record<F, number>> | undefined): Fnv {
+  h = fnvBool(h, part !== undefined);
+  if (part) for (const f of fields) h = fnvInt(h, part[f]);
+  return h;
+}
 
 export interface HashablePlayer {
   readonly id: number;
@@ -247,6 +297,9 @@ export function hashWorld(w: HashableWorld): number {
     const path = a.path ?? [];
     h = fnvInt(h, path.length);
     for (const c of path) h = fnvInt(h, c);
+    h = hashPart(h, WEAPON_HASH_FIELDS, a.weapon);
+    h = hashPart(h, ATTACK_HASH_FIELDS, a.attack);
+    h = hashPart(h, PROJECTILE_HASH_FIELDS, a.projectile);
   }
 
   h = fnvInt(h, w.ore.length);
@@ -288,6 +341,11 @@ export function hashableActor(a: Actor): HashableActor {
     facing: a.facing ?? 0,
     hp: a.health?.hp ?? 0,
     maxHp: a.health?.max ?? 0,
+    // -1 for actors without a turret.
+    turretFacing: a.turretFacing ?? -1,
+    ...(a.weapon ? { weapon: a.weapon } : {}),
+    ...(a.attack ? { attack: a.attack } : {}),
+    ...(a.projectile ? { projectile: a.projectile } : {}),
     ...(m
       ? {
           move: {

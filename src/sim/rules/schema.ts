@@ -452,6 +452,11 @@ export const WarheadSchema = v.strictObject({
   }),
   damagesWalls: flag(false),
   damagesWood: flag(false),
+  /**
+   * A shot with this warhead at infantry or at a ground cell is inaccurate
+   * even from a standing shooter (research/02 section 2.2: armor piercing).
+   */
+  inaccurateVsSoft: flag(false),
   destroysOre: flag(false),
   explosion: v.optional(v.picklist(EXPLOSIONS)),
   infantryDeath: v.picklist(INFANTRY_DEATHS),
@@ -537,6 +542,18 @@ export const RulesSchema = v.strictObject({
     closeEnoughLeptons: ConstantSchema,
     retargetRadiusCells: ConstantSchema,
     turnWhileDrivingMaxFacing: ConstantSchema,
+    scatterDistanceDivisor: ConstantSchema,
+    scatterDistanceOffset: ConstantSchema,
+    arcingScatterMaxLeptons: ConstantSchema,
+    straightScatterMaxLeptons: ConstantSchema,
+    projectileFuseExtraTicks: ConstantSchema,
+    arcSpeedDistanceDivisor: ConstantSchema,
+    arcMinSpeed: ConstantSchema,
+    arcMinRiser: ConstantSchema,
+    noMovingFireSetupDivisor: ConstantSchema,
+    turretRotBonus: ConstantSchema,
+    directHitLeptons: ConstantSchema,
+    attackRetryTicks: ConstantSchema,
   }),
   flags: v.strictObject({
     buildQueue: FlagSchema,
@@ -558,6 +575,8 @@ export const RulesSchema = v.strictObject({
     aircraftRevealShroud: FlagSchema,
     /** Accepts debug commands (the damage command). False in shipped content; tests and debug builds turn it on. */
     debugCommands: FlagSchema,
+    /** Weapons with a minRange refuse to fire inside it. False is the original, which had no minimum range. */
+    weaponMinRange: FlagSchema,
     /** Skirmish starting credits. */
     defaultCredits: IntSettingSchema,
     /** Difficulties at which the AI sees the whole map. */
@@ -582,8 +601,28 @@ export const DEF_SCHEMAS = {
 export type DefCategory = keyof typeof DEF_SCHEMAS;
 export const DEF_CATEGORIES = Object.keys(DEF_SCHEMAS) as DefCategory[];
 
+/**
+ * Turret geometry per unit (src/content/barrels.json, card 302), in pixels:
+ * `mount` from the body center to the turret pivot, `tips` from the pivot
+ * to the barrel tip for each of 32 drawn facings, `lateral` the sideways
+ * offset of each barrel for a unit that fires from two barrels in turn.
+ */
+const Px = v.tuple([Int, Int]);
+export const BarrelSchema = v.strictObject({
+  mount: Px,
+  tips: v.pipe(v.array(Px), v.length(32)),
+  lateral: v.optional(NonNegInt, 0),
+});
+export type BarrelDef = v.InferOutput<typeof BarrelSchema>;
+export const BarrelsSchema = v.strictObject({
+  note: v.optional(Text),
+  source: SourceSchema,
+  units: v.record(IdSchema, BarrelSchema),
+});
+export type BarrelsDoc = v.InferOutput<typeof BarrelsSchema>;
+
 /** Content as read from disk, before extends is resolved or anything is checked. */
-export type RawContent = Record<DefCategory, unknown> & { rules: unknown };
+export type RawContent = Record<DefCategory, unknown> & { rules: unknown; barrels?: unknown };
 
 /** Content after extends resolution and validation. Arrays keep file order. */
 export interface Content {

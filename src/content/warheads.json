@@ -21,6 +21,7 @@
   },
   {
     "id": "armor_piercing",
+    "inaccurateVsSoft": true,
     "spread": 3,
     "versus": {"none": 30, "wood": 75, "light": 75, "heavy": 100, "concrete": 50},
     "damagesWalls": true,

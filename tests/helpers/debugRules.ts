@@ -18,3 +18,17 @@ export function debugRules(): Rules {
   cached = loadRules(raw);
   return cached;
 }
+
+const byFlags = new Map<string, Rules>();
+
+/** The bundled content with some rules flags changed, such as { weaponMinRange: true } (card 302). Cached per flag set. */
+export function rulesWithFlags(flags: Record<string, boolean>): Rules {
+  const key = JSON.stringify(flags);
+  const hit = byFlags.get(key);
+  if (hit) return hit;
+  const raw = JSON.parse(JSON.stringify(BUNDLED_CONTENT)) as RawContent & { rules: { flags: Record<string, { value: unknown }> } };
+  for (const [name, value] of Object.entries(flags)) raw.rules.flags[name]!.value = value;
+  const rules = loadRules(raw);
+  byFlags.set(key, rules);
+  return rules;
+}

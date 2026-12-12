@@ -16,6 +16,7 @@
  * so Vite bundles it and the browser needs no fetch; tests and tools may
  * call `loadRules()` with any raw bundle.
  */
+import barrelsJson from '../../content/barrels.json';
 import factionsJson from '../../content/factions.json';
 import projectilesJson from '../../content/projectiles.json';
 import rulesJson from '../../content/rules.json';
@@ -24,19 +25,22 @@ import terrainJson from '../../content/terrain.json';
 import unitsJson from '../../content/units.json';
 import warheadsJson from '../../content/warheads.json';
 import weaponsJson from '../../content/weapons.json';
-import { cellsToLeptons, idiv, LEPTONS_PER_CELL } from '../../core/fixed';
+import * as v from 'valibot';
+import { cellsToLeptons, facingStep, idiv, LEPTONS_PER_CELL, pxToLepton } from '../../core/fixed';
 import { fnvInit, fnvString } from '../../core/hash';
 import { LOCO } from '../map/types';
-import type {
-  FactionDef,
-  ProjectileDef,
-  RawContent,
-  Rules as RulesJson,
-  StructureDef,
-  TerrainDef,
-  UnitDef,
-  WarheadDef,
-  WeaponDef,
+import {
+  BarrelsSchema,
+  type BarrelDef,
+  type FactionDef,
+  type ProjectileDef,
+  type RawContent,
+  type Rules as RulesJson,
+  type StructureDef,
+  type TerrainDef,
+  type UnitDef,
+  type WarheadDef,
+  type WeaponDef,
 } from './schema';
 import { validateContent } from './validate';
 
@@ -92,6 +96,43 @@ export interface WeaponRules extends WeaponDef {
   readonly index: number;
   readonly rangeLeptons: number;
   readonly minRangeLeptons: number;
+  /** Projectile speed in leptons per tick (speed 100 is 256, a full cell). */
+  readonly speedLeptons: number;
+}
+
+/** Drawn facings in the barrel tables. */
+export const BARREL_FACINGS = 32;
+
+/**
+ * Turret geometry of one unit (src/content/barrels.json): the pixel data
+ * for the renderer, and the muzzle offset from the body center in leptons
+ * that the sim uses, per barrel and drawn facing (index barrel x 32 +
+ * facing). Barrel 0 is the left one; a unit with one barrel uses 0 only.
+ */
+export interface BarrelRules {
+  readonly mountPx: readonly [number, number];
+  readonly tipsPx: readonly (readonly [number, number])[];
+  readonly lateralPx: number;
+  readonly dx: readonly number[];
+  readonly dy: readonly number[];
+}
+
+/** Lepton muzzle offsets for both barrels at all 32 drawn facings. */
+function barrelRules(def: BarrelDef): BarrelRules {
+  const dx: number[] = [];
+  const dy: number[] = [];
+  const lateral = pxToLepton(def.lateral);
+  for (let b = 0; b < 2; b++) {
+    const side = b === 0 ? -lateral : lateral;
+    for (let f = 0; f < BARREL_FACINGS; f++) {
+      const tip = def.tips[f]!;
+      // Sideways is a quarter turn clockwise from the facing.
+      const s = facingStep((f * 8 + 64) & 0xff, side);
+      dx.push(pxToLepton(def.mount[0] + tip[0]) + s.dx);
+      dy.push(pxToLepton(def.mount[1] + tip[1]) + s.dy);
+    }
+  }
+  return { mountPx: def.mount, tipsPx: def.tips, lateralPx: def.lateral, dx, dy };
 }
 
 type Indexed<T> = T & { readonly index: number };
@@ -116,6 +157,9 @@ export interface Rules {
   readonly structureById: Readonly<Record<string, StructureRules>>;
   readonly weaponById: Readonly<Record<string, WeaponRules>>;
   readonly warheadById: Readonly<Record<string, Indexed<WarheadDef>>>;
+  readonly projectileById: Readonly<Record<string, Indexed<ProjectileDef>>>;
+  /** Turret geometry by unit id (card 302). Units not listed fire from their center. */
+  readonly barrels: Readonly<Record<string, BarrelRules>>;
   readonly constants: RuleConstants;
   readonly flags: RuleFlags;
   /** The validated rules.json, with sources and notes, for reviewers and the UI. */
@@ -197,9 +241,20 @@ export function loadRules(raw: RawContent): Rules {
     index,
     rangeLeptons: cellsToLeptons(w.range),
     minRangeLeptons: cellsToLeptons(w.minRange),
+    speedLeptons: speedToLeptonsPerTick(w.speed),
   }));
   const indexed = <T>(list: readonly T[]): Indexed<T>[] => list.map((d, index) => ({ ...d, index }));
   const warheads = indexed(c.warheads);
+  const projectiles = indexed(c.projectiles);
+
+  const barrelResult = v.safeParse(BarrelsSchema, raw.barrels ?? { source: 'ours', units: {} });
+  if (!barrelResult.success) throw new RulesLoadError([`barrels: ${barrelResult.issues.map((i) => i.message).join('; ')}`]);
+  const barrels: Record<string, BarrelRules> = Object.create(null) as Record<string, BarrelRules>;
+  const unitIds = new Set(units.map((u) => u.id));
+  for (const [id, def] of Object.entries(barrelResult.output.units)) {
+    if (!unitIds.has(id)) throw new RulesLoadError([`barrels: unknown unit ${id}`]);
+    barrels[id] = barrelRules(def);
+  }
 
   const constants = {} as Record<string, number>;
   for (const [key, entry] of Object.entries(c.rules.constants)) constants[key] = entry.value;
@@ -211,13 +266,15 @@ export function loadRules(raw: RawContent): Rules {
     units,
     structures,
     weapons,
-    projectiles: indexed(c.projectiles),
+    projectiles,
     warheads,
     terrain: indexed(c.terrain),
     unitById: byId(units),
     structureById: byId(structures),
     weaponById: byId(weapons),
     warheadById: byId(warheads),
+    projectileById: byId(projectiles),
+    barrels,
     constants: constants as RuleConstants,
     flags: flags as RuleFlags,
     raw: c.rules,
@@ -236,6 +293,7 @@ export const BUNDLED_CONTENT: RawContent = {
   warheads: warheadsJson,
   terrain: terrainJson,
   rules: rulesJson,
+  barrels: barrelsJson,
 };
 
 let cached: Rules | null = null;

@@ -12,6 +12,8 @@ import { servePathRequests } from './path/pathQueue';
 import { applyCommands } from './systems/orders';
 import { removeDeadActors } from './systems/damage';
 import { moveActor, planPath } from './systems/movement';
+import { updateProjectile } from './systems/projectiles';
+import { updateWeapon } from './systems/weapons';
 import type { SimEvent } from './events';
 import type { World } from './world';
 
@@ -24,11 +26,24 @@ function teamsPhase(_world: World): void {}
 /**
  * Every actor's own logic, in ascending id order. Waiting path requests are
  * served first, up to the per-tick budget, so an order given for this tick
- * usually starts moving this tick.
+ * usually starts moving this tick. A unit runs its weapons, then its
+ * movement (card 302); a projectile flies. Projectiles fired this tick
+ * join the list behind everyone and first move next tick.
  */
 function objectsPhase(world: World): void {
   servePathRequests(world, planPath);
-  for (const a of world.state.actors) if (!a.dead) moveActor(world, a);
+  const list = world.state.actors;
+  const n = list.length;
+  for (let i = 0; i < n; i++) {
+    const a = list[i]!;
+    if (a.dead) continue;
+    if (a.projectile) {
+      updateProjectile(world, a);
+      continue;
+    }
+    updateWeapon(world, a);
+    if (!a.dead) moveActor(world, a);
+  }
 }
 
 /** Ore growth and spread (card 404). */

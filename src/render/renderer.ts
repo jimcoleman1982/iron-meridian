@@ -9,6 +9,7 @@ import { Application, Container, Text, TextureSource, type Ticker } from 'pixi.j
 import { CELL_PX } from '../core/fixed';
 import type { GameMap } from '../sim/map/types';
 import type { WorldState } from '../sim/types';
+import type { Rules } from '../sim/rules/load';
 import { ScrollInputTracker } from '../input/scrollInput';
 import { ActorLayer, type SelectionView } from './actorLayer';
 import { createPlaceholderAtlas, type TileAtlas } from './atlas';
@@ -103,14 +104,14 @@ export class GameRenderer {
    * Returns the actor layer so the loop can feed it tick snapshots and the
    * blend factor, and the selection layer so input can hand it the drag box.
    */
-  attachWorld(state: WorldState, selection: SelectionView, groups: GroupSource): { actors: ActorLayer; marks: SelectionLayer } {
+  attachWorld(state: WorldState, selection: SelectionView, groups: GroupSource, rules: Rules | null = null): { actors: ActorLayer; marks: SelectionLayer } {
     this.actors?.destroy();
     this.marks?.destroy();
     const wasShown = this.paths?.visible ?? false;
     this.paths?.destroy();
     this.paths = new PathOverlay(state, selection);
     if (wasShown) this.paths.toggle();
-    const actors = new ActorLayer(state);
+    const actors = new ActorLayer(state, rules);
     this.actors = actors;
     this.marks = new SelectionLayer(state, selection, groups, (id, x, y) => actors.drawPosition(id, x, y));
     // Path and zone overlay (F4) sits between the terrain and the units.

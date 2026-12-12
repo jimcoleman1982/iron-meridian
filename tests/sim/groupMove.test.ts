@@ -275,7 +275,9 @@ describe('30 units across the dev map', () => {
     const game = createGame(map, rules);
     const world = game.world;
     stepWorld(world);
-    const ids = world.state.actors.map((a) => a.id);
+    // Player 1's enemy force (card 302) stands across the river and is not ordered.
+    const own = () => world.state.actors.filter((a) => a.owner === 0);
+    const ids = own().map((a) => a.id);
     expect(ids).toHaveLength(30);
     for (const [x, y] of [
       [24, 14],
@@ -289,13 +291,13 @@ describe('30 units across the dev map', () => {
       }
       expect(done.size).toBe(30);
       // Every unit ends within a few cells of the click, on the clicked side of the river.
-      for (const a of world.state.actors) {
+      for (const a of own()) {
         const dx = (a.pos!.cell % map.w) - x;
         const dy = Math.floor(a.pos!.cell / map.w) - y;
         expect(dx * dx + dy * dy).toBeLessThanOrEqual(25);
       }
       // No pile: the 20 vehicles stand in 20 cells, the riflemen in at least 2.
-      const vehicles = world.state.actors.filter((a) => a.pos!.spot === undefined);
+      const vehicles = own().filter((a) => a.pos!.spot === undefined);
       expect(new Set(vehicles.map((a) => a.pos!.cell)).size).toBe(20);
     }
   });
