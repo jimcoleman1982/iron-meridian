@@ -1,0 +1,13 @@
+[
+  {
+    "id": "invisible",
+    "invisible": true,
+    "tags": ["instant"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "cannon_shell",
+    "tags": ["shell", "straight"],
+    "source": "ra1-rules"
+  }
+]

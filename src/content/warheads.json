@@ -1,0 +1,20 @@
+[
+  {
+    "id": "small_arms",
+    "spread": 3,
+    "versus": { "none": 100, "wood": 50, "light": 60, "heavy": 25, "concrete": 25 },
+    "infantryDeath": "twirl",
+    "tags": ["small_arms"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "armor_piercing",
+    "spread": 3,
+    "versus": { "none": 30, "wood": 75, "light": 75, "heavy": 100, "concrete": 50 },
+    "damagesWalls": true,
+    "damagesWood": true,
+    "infantryDeath": "flying",
+    "tags": ["armor_piercing"],
+    "source": "ra1-rules"
+  }
+]

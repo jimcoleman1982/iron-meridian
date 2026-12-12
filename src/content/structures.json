@@ -1,0 +1,38 @@
+[
+  {
+    "id": "construction_yard",
+    "factions": ["concord", "directorate"],
+    "displayName": { "concord": "Command Yard", "directorate": "Central Works" },
+    "cost": 2500,
+    "hp": 1000,
+    "armor": "heavy",
+    "power": 0,
+    "sight": 5,
+    "techLevel": -1,
+    "footprint": { "w": 3, "h": 3, "cells": ["XXX", "XXX", "XXX"], "bib": true },
+    "produces": "structure",
+    "capturable": true,
+    "crewed": true,
+    "tags": ["structure", "construction_yard", "production", "base"],
+    "voiceAliases": ["construction yard", "con yard", "yard", "command yard", "central works"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "power_plant",
+    "factions": ["concord", "directorate"],
+    "displayName": { "concord": "Power Station", "directorate": "Furnace Plant" },
+    "cost": 300,
+    "hp": 400,
+    "armor": "wood",
+    "power": 100,
+    "sight": 4,
+    "techLevel": 1,
+    "prerequisites": ["construction_yard"],
+    "footprint": { "w": 2, "h": 2, "cells": ["XX", "XX"], "bib": true },
+    "capturable": true,
+    "crewed": true,
+    "tags": ["structure", "power", "power_plant", "base"],
+    "voiceAliases": ["power plant", "power plants", "power", "power station", "furnace plant", "generator"],
+    "source": "ra1-rules"
+  }
+]

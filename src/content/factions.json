@@ -1,0 +1,20 @@
+[
+  {
+    "id": "concord",
+    "displayName": "The Atlantic Concord",
+    "shortName": "the Concord",
+    "side": "west",
+    "tags": ["faction", "west"],
+    "voiceAliases": ["concord", "the concord", "atlantic concord", "the atlantic concord"],
+    "source": "ours"
+  },
+  {
+    "id": "directorate",
+    "displayName": "The Iron Directorate",
+    "shortName": "the Directorate",
+    "side": "east",
+    "tags": ["faction", "east"],
+    "voiceAliases": ["directorate", "the directorate", "iron directorate", "the iron directorate"],
+    "source": "ours"
+  }
+]

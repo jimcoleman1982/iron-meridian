@@ -1,0 +1,74 @@
+[
+  {
+    "id": "clear",
+    "speed": { "foot": 90, "track": 80, "wheel": 60, "float": 0 },
+    "buildable": true,
+    "tags": ["land", "passable"],
+    "voiceAliases": ["open ground", "grass", "field"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "rough",
+    "speed": { "foot": 80, "track": 70, "wheel": 40, "float": 0 },
+    "buildable": false,
+    "tags": ["land", "passable"],
+    "voiceAliases": ["rough ground", "rough"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "road",
+    "speed": { "foot": 100, "track": 100, "wheel": 100, "float": 0 },
+    "buildable": true,
+    "tags": ["land", "passable", "road"],
+    "voiceAliases": ["road", "roads"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "ore",
+    "speed": { "foot": 90, "track": 70, "wheel": 50, "float": 0 },
+    "buildable": false,
+    "tags": ["land", "passable", "resource"],
+    "voiceAliases": ["ore", "ore field", "gems", "gem field"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "beach",
+    "speed": { "foot": 80, "track": 70, "wheel": 40, "float": 0 },
+    "buildable": false,
+    "tags": ["land", "passable", "shore"],
+    "voiceAliases": ["beach", "shore", "coast"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "water",
+    "speed": { "foot": 0, "track": 0, "wheel": 0, "float": 100 },
+    "buildable": false,
+    "tags": ["water", "naval"],
+    "voiceAliases": ["water", "sea", "lake", "ocean"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "rock",
+    "speed": { "foot": 0, "track": 0, "wheel": 0, "float": 0 },
+    "buildable": false,
+    "tags": ["impassable", "cliff"],
+    "voiceAliases": ["cliff", "cliffs", "rock"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "wall",
+    "speed": { "foot": 0, "track": 0, "wheel": 0, "float": 0 },
+    "buildable": false,
+    "tags": ["impassable", "wall"],
+    "voiceAliases": ["wall", "walls"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "river",
+    "speed": { "foot": 0, "track": 0, "wheel": 0, "float": 0 },
+    "buildable": false,
+    "tags": ["impassable", "river"],
+    "voiceAliases": ["river", "stream"],
+    "source": "ra1-rules"
+  }
+]

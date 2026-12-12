@@ -10,16 +10,19 @@
   },
   "scripts": {
     "dev": "vite",
+    "prebuild": "npm run validate",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "typecheck": "node node_modules/typescript7/bin/tsc -p tsconfig.json --noEmit && node node_modules/typescript7/bin/tsc -p tsconfig.sim.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "validate": "tsx tools/validate-rules.ts",
     "gen:trig": "tsx tools/gen-trig-tables.ts"
   },
   "dependencies": {
-    "pixi.js": "8.23.0"
+    "pixi.js": "8.23.0",
+    "valibot": "1.6.0"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

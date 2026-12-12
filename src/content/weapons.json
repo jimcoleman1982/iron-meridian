@@ -1,0 +1,24 @@
+[
+  {
+    "id": "rifle_carbine",
+    "damage": 15,
+    "rof": 20,
+    "range": 3,
+    "projectile": "invisible",
+    "speed": 100,
+    "warhead": "small_arms",
+    "tags": ["small_arms", "anti_infantry"],
+    "source": "ra1-rules"
+  },
+  {
+    "id": "light_cannon",
+    "damage": 25,
+    "rof": 40,
+    "range": 4,
+    "projectile": "cannon_shell",
+    "speed": 40,
+    "warhead": "armor_piercing",
+    "tags": ["cannon", "anti_armor"],
+    "source": "ra1-rules"
+  }
+]
