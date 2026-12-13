@@ -293,6 +293,9 @@
       "note": "card 4: the original AI saw the whole map; we keep that at Hard only"
     }
   },
+  "ui": {
+    "advisorCaptions": {"value": true, "source": "ours", "note": "Card 503: show each advisor line as a one-second caption at the top of the tactical view, until the recorded voice (card 702) and an options toggle (card 1302)"}
+  },
   "missions": {
     "sleep": {"scanTicks": 900, "retaliate": false, "scatter": false, "source": "ra1-rules", "note": "Does nothing; never scans, answers or scatters. Map-placed dummies and tests"},
     "guard": {"scanTicks": 45, "retaliate": true, "scatter": true, "source": "ra1-rules", "note": "Default after any order. Holds its guard point, engages what comes within weapon range (or the unit's guard range), walks back after"},

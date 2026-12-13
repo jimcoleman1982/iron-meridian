@@ -702,6 +702,17 @@ export const RulesSchema = v.strictObject({
     aiOmniscientAt: DifficultyListSchema,
   }),
   missions: v.strictObject(Object.fromEntries(MISSION_NAMES.map((n) => [n, MissionSchema])) as { [K in MissionName]: typeof MissionSchema }),
+  /**
+   * Presentation switches (card 503) that never touch the sim. Left out of
+   * the content hash (load.ts), so saves and replays play the same with
+   * them on or off.
+   */
+  ui: v.optional(
+    v.strictObject({
+      /** The advisor's line shows as a one-second caption over the tactical view. */
+      advisorCaptions: FlagSchema,
+    }),
+  ),
 });
 export type Rules = v.InferOutput<typeof RulesSchema>;
 

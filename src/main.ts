@@ -1,3 +1,4 @@
+import { installAudioAndKeys } from './audio/install';
 import { GameLoop } from './game/loop';
 import { replayFileName } from './game/replay';
 import { IndexedDbSaveStore, quickLoad, quickSave, type CameraState } from './game/saveLoad';
@@ -195,6 +196,8 @@ async function boot(): Promise<void> {
     document.addEventListener('visibilitychange', () => {
       loop.paused = document.hidden;
     });
+    // Card 503: the advisor, unit acknowledgements, placeholder beeps and the hotkey table (src/audio/install.ts).
+    installAudioAndKeys({ renderer, game, selection, groups, sidebar, sidebarInput, mouse, loop });
     renderer.setStatus('');
   } catch (e) {
     console.error(e);

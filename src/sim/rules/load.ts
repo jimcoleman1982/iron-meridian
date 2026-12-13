@@ -197,9 +197,21 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 
-/** The content hash stored in `Rules.hash`, for a raw bundle: FNV-1a of its canonical JSON. */
+/**
+ * The content hash stored in `Rules.hash`, for a raw bundle: FNV-1a of its
+ * canonical JSON. The rules' `ui` section (card 503) is left out: it only
+ * switches presentation, so it must not make a save or replay incompatible.
+ */
 export function contentHash(raw: RawContent): number {
-  return fnvString(fnvInit(), canonicalJson(raw));
+  return fnvString(fnvInit(), canonicalJson(withoutUi(raw)));
+}
+
+/** The bundle without `rules.ui`, for hashing. */
+function withoutUi(raw: RawContent): RawContent {
+  const rules = raw.rules;
+  if (rules === null || typeof rules !== 'object' || !('ui' in rules)) return raw;
+  const { ui: _ui, ...rest } = rules as Record<string, unknown>;
+  return { ...raw, rules: rest };
 }
 
 export class RulesLoadError extends Error {

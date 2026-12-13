@@ -2,17 +2,24 @@
  * Mouse and keyboard state for map scrolling. Tracks the cursor in logical
  * pixels (a cursor out in the letterbox bars counts as on that edge), the
  * arrow keys and the right button. Map scroll keys are our addition; the
- * original had none bound by default (research/06 section 5).
+ * original had none bound by default (research/06 section 5). Card 503:
+ * the scroll keys come from the hotkey table, and no key is passed on
+ * while a text field has focus.
  */
 import { edgeDirection, type Dir, type ScrollInput } from '../render/camera';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../render/view';
+import { codesFor, DEFAULT_HOTKEYS, type HotkeyAction } from '../ui/hotkeys';
+import { isTextEntry } from './keyboard';
 
-const ARROWS: Record<string, Dir> = {
-  ArrowLeft: { dx: -1, dy: 0 },
-  ArrowRight: { dx: 1, dy: 0 },
-  ArrowUp: { dx: 0, dy: -1 },
-  ArrowDown: { dx: 0, dy: 1 },
-};
+const SCROLL_DIRS: [HotkeyAction, Dir][] = [
+  ['scrollLeft', { dx: -1, dy: 0 }],
+  ['scrollRight', { dx: 1, dy: 0 }],
+  ['scrollUp', { dx: 0, dy: -1 }],
+  ['scrollDown', { dx: 0, dy: 1 }],
+];
+
+/** Scroll key codes to directions, from the hotkey table. */
+const ARROWS: Record<string, Dir> = Object.fromEntries(SCROLL_DIRS.flatMap(([action, dir]) => codesFor(DEFAULT_HOTKEYS, action).map((code) => [code, dir])));
 
 export class ScrollInputTracker {
   private mouseX = 0;
@@ -57,6 +64,7 @@ export class ScrollInputTracker {
       this.tapped.clear();
     });
     on('keydown', (e) => {
+      if (isTextEntry(e.target)) return;
       if (e.code in ARROWS) {
         this.held.add(e.code);
         this.tapped.add(e.code);
