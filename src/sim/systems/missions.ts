@@ -31,10 +31,17 @@
  *   helicopter walk next to it and board once it has landed (boardTick in
  *   aircraft.ts). Card 901: a damaged ship entering its yard parks on a
  *   water cell beside it and guards there, and naval.ts mends it by
- *   adjacency (no docking). Entering anything else (ships, spies) is a
- *   stub for cards 902 and 1001: walk to the target, then guard.
- * - Unload is a stub for card 902 (a transport helicopter's unload is
- *   card 801's, in aircraft.ts); Sleep does nothing at all.
+ *   adjacency (no docking). Card 902: infantry and vehicles entering a
+ *   transport ship drive to the shore beside it and board
+ *   (shipBoardTick in naval.ts). Entering anything else (spies) is a
+ *   stub for card 1001: walk to the target, then guard.
+ * - Unload (card 902): a transport ship sails to the cell and lets its
+ *   passengers out onto the shore (shipUnloadTick in naval.ts); a
+ *   transport helicopter's unload is card 801's, in aircraft.ts. Sleep
+ *   does nothing at all.
+ *
+ * Card 902: every submarine runs its dive state (updateStealth in
+ * naval.ts) before its mission, and damage brings it up (onDamaged).
  *
  * Aircraft (card 801) do not run this per-tick logic: aircraft.ts flies
  * them and reads their mission itself. Retaliation below still applies to
@@ -86,11 +93,11 @@ import { armorOf } from './damage';
 import { engineerEnter, enterAction } from './capture';
 import { updateHarvest } from './harvest';
 import { canEnter, haltMove, orderMove } from './movement';
-import { isVessel, updateNavalRepair } from './naval';
+import { isTransportShip, isVessel, shipBoardTick, shipUnloadTick, stealthDamaged, updateNavalRepair, updateStealth } from './naval';
 import { dockAtDepot, updateService } from './repair';
 import { nextToStructure, STRUCTURE_STATE } from './structures';
 import { canAutoTarget, canTargetActor, isAlly, longestRange, scanMap, scanNearby, targetValue } from './targeting';
-import { canHitLayer, chooseWeapon, clearTarget, targetLayer, weaponSlots } from './weapons';
+import { canHitTarget, chooseWeapon, clearTarget, weaponSlots } from './weapons';
 
 const PERCENT = 100;
 
@@ -255,7 +262,7 @@ function mayRetaliate(world: World, v: Actor, source: Actor, ai: boolean): boole
   const primary = weaponSlots(world, v)[0];
   if (!primary || primary.damage <= 0) return false;
   if ((rules.warheadById[primary.warhead]?.versus[armorOf(rules, source)] ?? 0) === 0) return false;
-  if (!canHitLayer(world, primary, targetLayer(world, source, v))) return false;
+  if (!canHitTarget(world, primary, source, v)) return false;
   return canTargetActor(world, v, source);
 }
 
@@ -296,6 +303,8 @@ export function onDamaged(world: World, v: Actor, sourceId: ActorId | null): voi
   const state = world.state;
   const src = sourceId === null || sourceId === NO_ACTOR ? undefined : getActor(state, sourceId);
   const source = src && !src.dead && src.pos && !src.projectile ? src : undefined;
+  // Card 902: damage brings a submarine up (naval.ts).
+  if (v.stealth) stealthDamaged(world, v);
   // Card 404: a harvester never flees by itself; the AI hears about it.
   if (v.harvester) world.events.push({ kind: 'harvesterAttacked', tick: state.tick, id: v.id, owner: v.owner, attacker: source?.id ?? NO_ACTOR });
   if (v.infantry) frighten(world, v, source !== undefined);
@@ -397,12 +406,17 @@ function enterTick(world: World, a: Actor, m: Mission): void {
     enterStructureTick(world, a, m, t);
     return;
   }
+  // Card 902: board a transport ship from the shore beside it (naval.ts).
+  if (isTransportShip(world, t)) {
+    shipBoardTick(world, a, m, t);
+    return;
+  }
   // Card 801: board a transport (walk next to it, wait for it to land, step aboard).
   if (t.cargo) {
     boardTick(world, a, m, t);
     return;
   }
-  // Stub until cards 902 and 1001: walk to the target, then guard.
+  // Stub until card 1001: walk to the target, then guard.
   if (isMoving(a)) return;
   if (m.goal === t.pos.cell || a.pos!.cell === t.pos.cell) {
     setMission(a, MISSION.guard, standCell(a));
@@ -500,7 +514,11 @@ export function updateMission(world: World, a: Actor): void {
     return;
   }
   // Card 901: a ship standing beside its yard is mended (naval.ts).
-  if (a.mobile?.loco === LOCO.float) updateNavalRepair(world, a);
+  if (a.mobile?.loco === LOCO.float) {
+    updateNavalRepair(world, a);
+    // Card 902: a submarine's dive state (naval.ts).
+    updateStealth(world, a);
+  }
   if (m.target !== NO_ACTOR && shoots(m.kind)) {
     const t = getActor(world.state, m.target);
     // An ordered attack may be force fire (an ally, a spy); anything picked by the unit must pass the auto-acquire rules.
@@ -532,7 +550,9 @@ export function updateMission(world: World, a: Actor): void {
       enterTick(world, a, m);
       return;
     case MISSION.unload:
-      setMission(a, MISSION.guard, standCell(a));
+      // Card 902: a transport ship unloads onto the shore; nothing else unloads here.
+      if (isTransportShip(world, a)) shipUnloadTick(world, a, m);
+      else setMission(a, MISSION.guard, standCell(a));
       return;
     case MISSION.harvest:
       updateHarvest(world, a);

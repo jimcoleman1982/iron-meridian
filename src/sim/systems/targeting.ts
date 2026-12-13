@@ -11,6 +11,9 @@
  *   infantry,
  * - attack dogs target infantry only,
  * - a disguised spy is a target for dogs only (force fire excepted),
+ * - card 902: a fully submerged submarine is no target for anyone outside
+ *   its own side, force fire included (research/08 section 4.3), so it is
+ *   absent from every scan; it shows again once it starts to surface,
  * - some weapon the unit carries must reach the target's layer
  *   (ground, air, naval, submerged) and hurt its armor (chooseWeapon),
  * - and a structure that needs power (`requiresPower`) targets nothing
@@ -34,6 +37,7 @@
  */
 import { distance, idiv, LEPTON_SHIFT } from '../../core/fixed';
 import { NO_ACTOR, type ActorId, type PlayerId } from '../../core/ids';
+import { isSubmerged } from '../map/visibility';
 import { zoneOf } from '../map/zones';
 import { idsNear } from '../spatial';
 import type { Actor, WorldState } from '../types';
@@ -72,6 +76,8 @@ export function canTargetActor(world: World, a: Actor, t: Actor, forced = false)
   } else if (ally && !forced) return false;
   if (def?.infantry?.isCanine && victim?.kind !== 'infantry') return false;
   if (victim?.infantry?.disguise && !def?.infantry?.isCanine && !forced) return false;
+  // Card 902: a submerged sub cannot be fired upon by its enemies at all.
+  if (isSubmerged(t) && !ally) return false;
   return chooseWeapon(world, a, t, distance(t.pos!.x - a.pos.x, t.pos!.y - a.pos.y)) !== null;
 }
 

@@ -250,6 +250,23 @@ export interface ServiceState {
 }
 
 /**
+ * Card 902: a submarine's dive state (src/sim/systems/naval.ts, research/08
+ * section 4.3). Made on the sub's first tick, surfaced. Fully submerged it
+ * is hidden from every player not allied with its owner (actorVisibleTo,
+ * canTargetActor), yet it still holds its cell.
+ */
+export interface StealthState {
+  /** STEALTH_STATE code (map/visibility.ts): surfaced, diving, submerged or surfacing. */
+  state: number;
+  /** How far under: 0 surfaced, up to the def's `cloakStages` submerged. Diving counts up one a tick, surfacing down. */
+  stage: number;
+  /** Surfaced: quiet ticks so far toward the def's `stayUpTicks`, after which it dives. */
+  timer: number;
+  /** Ticks left of a sonar pulse's lock (card 1503): it surfaces and may not dive while above 0. */
+  sonar: number;
+}
+
+/**
  * Card 405: the defeat and victory bookkeeping (src/sim/systems/victory.ts).
  * The per-player object counts live on the players (`liveObjects`); this
  * keeps how far the counting has got and the outcome.
@@ -453,6 +470,8 @@ export interface Actor {
   harvester?: HarvesterState;
   /** Card 405: present only while a unit is docked at a service depot. */
   service?: ServiceState;
+  /** Card 902: present on submarines from their first tick. */
+  stealth?: StealthState;
   /** Card 801: present on every aircraft. */
   air?: AirState;
   /** Card 801: present on structures that reload aircraft (helipad, airfield). */

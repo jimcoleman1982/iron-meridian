@@ -13,7 +13,7 @@ import { zoneOf } from '../../src/sim/map/zones';
 import { MISSION } from '../../src/sim/rules/schema';
 import { deserialize, serialize } from '../../src/sim/serialize';
 import { canEnter } from '../../src/sim/systems/movement';
-import { isSubmarine } from '../../src/sim/systems/naval';
+import { isSubmarine, sonarPulse } from '../../src/sim/systems/naval';
 import { canPlace, footprintOf, nextToStructure, spawnStructure } from '../../src/sim/systems/structures';
 import { canTarget } from '../../src/sim/systems/targeting';
 import { chooseWeapon, targetLayer } from '../../src/sim/systems/weapons';
@@ -254,6 +254,8 @@ describe('weapon legality (card 901)', () => {
     missed.push(...run(world, 300));
     expect(kinds(missed, 'fired').filter((e) => e.id === cruiser.id)).toHaveLength(0);
     expect(sub.health!.hp).toBe(full);
+    // Card 902: by now the idle sub has dived out of reach; a sonar pulse holds it up for the depth charges.
+    sonarPulse(world, 0);
     const events = command(world, 0, { t: 'attack', ids: [destroyer.id], target: sub.id });
     events.push(...run(world, 300));
     const shots = kinds(events, 'fired').filter((e) => e.id === destroyer.id);

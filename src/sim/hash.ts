@@ -35,6 +35,7 @@ import type {
   ProductionItem,
   Projectile,
   ServiceState,
+  StealthState,
   StructureState,
   SupportPowerState,
   VictoryState,
@@ -235,6 +236,7 @@ export const ACTOR_HASH_COVERAGE: {
   readonly structure: { readonly [K in keyof StructureState]-?: HashCoverage };
   readonly harvester: { readonly [K in keyof HarvesterState]-?: HashCoverage };
   readonly service: { readonly [K in keyof ServiceState]-?: HashCoverage };
+  readonly stealth: { readonly [K in keyof StealthState]-?: HashCoverage };
   readonly air: { readonly [K in keyof AirState]-?: HashCoverage };
   readonly pad: { readonly [K in keyof PadState]-?: HashCoverage };
   readonly loaner: { readonly [K in keyof LoanerState]-?: HashCoverage };
@@ -266,6 +268,8 @@ export const ACTOR_HASH_COVERAGE: {
     harvester: 'component',
     // Card 405.
     service: 'component',
+    // Card 902: a submarine's dive state.
+    stealth: 'component',
     // Card 801: flight state, pad reservation and queue, a transport's passengers and a passenger's transport.
     air: 'component',
     pad: 'component',
@@ -328,6 +332,8 @@ export const ACTOR_HASH_COVERAGE: {
   harvester: { state: 'hashed', cargo: 'hashed', gems: 'hashed', timer: 'hashed', field: 'hashed', target: 'hashed', refinery: 'hashed' },
   // Card 405: the depot a unit is docked at and its repair step timer. Card 901: also a ship mended beside its yard.
   service: { depot: 'hashed', timer: 'hashed' },
+  // Card 902: dive state, how far under, the quiet count and the sonar lock.
+  stealth: { state: 'hashed', stage: 'hashed', timer: 'hashed', sonar: 'hashed' },
   // Card 801: the flight state machine, its destination, pad, place in line, landing cell and pass or unload timer.
   air: { state: 'hashed', task: 'hashed', tx: 'hashed', ty: 'hashed', pad: 'hashed', queue: 'hashed', lz: 'hashed', timer: 'hashed' },
   // Card 801: the aircraft holding the pad and the line waiting for it.
@@ -389,6 +395,13 @@ export const STRUCTURE_HASH_FIELDS = ['origin', 'state', 'progress', 'producing'
 /** Service fields (card 405), mixed in when present. */
 export const SERVICE_HASH_FIELDS = ['depot', 'timer'] as const satisfies readonly (keyof ServiceState)[];
 
+/**
+ * Card 902: a submarine's stealth fields, mixed in only when present, after
+ * their own tag, so worlds without submarines hash as they did before.
+ */
+export const STEALTH_HASH_FIELDS = ['state', 'stage', 'timer', 'sonar'] as const satisfies readonly (keyof StealthState)[];
+const STEALTH_TAG = 0x902a;
+
 /** Flight fields (card 801), mixed in when present. */
 export const AIR_HASH_FIELDS = ['state', 'task', 'tx', 'ty', 'pad', 'queue', 'lz', 'timer'] as const satisfies readonly (keyof AirState)[];
 
@@ -443,6 +456,8 @@ export type HashableActor = Readonly<Record<HashedActorField, number>> & {
   readonly harvester?: Readonly<Record<(typeof HARVESTER_HASH_FIELDS)[number], number>>;
   /** Card 405: the depot service component. */
   readonly service?: Readonly<Record<(typeof SERVICE_HASH_FIELDS)[number], number>>;
+  /** Card 902: a submarine's dive state; absent on everything else. */
+  readonly stealth?: Readonly<Record<(typeof STEALTH_HASH_FIELDS)[number], number>>;
   /** Card 801: flight state, pad (holder and line), passengers, carrier; absent when the actor has none. */
   readonly air?: Readonly<Record<(typeof AIR_HASH_FIELDS)[number], number>>;
   readonly pad?: { readonly dock: number; readonly queue: readonly number[] };
@@ -617,6 +632,10 @@ export function hashWorld(w: HashableWorld): number {
     h = hashPart(h, STRUCTURE_HASH_FIELDS, a.structure);
     h = hashPart(h, HARVESTER_HASH_FIELDS, a.harvester);
     h = hashPart(h, SERVICE_HASH_FIELDS, a.service);
+    if (a.stealth) {
+      h = fnvInt(h, STEALTH_TAG);
+      for (const f of STEALTH_HASH_FIELDS) h = fnvInt(h, a.stealth[f]);
+    }
     if (a.air) {
       h = fnvInt(h, AIR_TAG);
       for (const f of AIR_HASH_FIELDS) h = fnvInt(h, a.air[f]);
@@ -725,6 +744,7 @@ export function hashableActor(a: Actor): HashableActor {
       : {}),
     ...(a.harvester ? { harvester: a.harvester } : {}),
     ...(a.service ? { service: a.service } : {}),
+    ...(a.stealth ? { stealth: a.stealth } : {}),
     ...(a.air ? { air: a.air } : {}),
     ...(a.pad ? { pad: a.pad } : {}),
     ...(a.cargo ? { cargo: a.cargo } : {}),

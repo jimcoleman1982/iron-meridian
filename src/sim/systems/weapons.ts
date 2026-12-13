@@ -71,6 +71,7 @@ import type { World } from '../world';
 import { getActor } from '../world';
 import { armorOf } from './damage';
 import { haltMove, isInfantry, orderMove } from './movement';
+import { surfacedToFire } from './naval';
 import { structurePowered } from './power';
 import { detonate, isInstant, launchProjectile, scatterAim } from './projectiles';
 
@@ -90,8 +91,9 @@ const STRUCTURE_IDLE = 2;
  * infantry, defenses and aircraft hit it while it is surfaced with their
  * ordinary weapons, but submerged to a vessel, so a ship needs a weapon
  * that targets `submerged` (depth charges, torpedoes) to hit it even when
- * it is surfaced. Without a shooter the sub counts as naval. Hiding a
- * submerged sub from everyone is card 902's.
+ * it is surfaced. Without a shooter the sub counts as naval. Card 902:
+ * a fully submerged sub is no target at all to its enemies (canTargetActor
+ * in targeting.ts), whatever the layer says.
  */
 export function targetLayer(world: World, a: Actor, shooter?: Actor): TargetLayer {
   if (a.structure) return 'ground';
@@ -111,6 +113,24 @@ export function canHitLayer(world: World, w: WeaponRules, layer: TargetLayer): b
   if (layer === 'air') return w.antiAir || p?.antiAir === true;
   if (layer === 'submerged') return w.antiSub || p?.antiSub === true;
   return p?.antiGround ?? true;
+}
+
+/** Card 902: a naval yard or sub pen, a structure whose footprint must be water (research/08 section 4.1). */
+export function isWaterStructure(world: World, a: Actor): boolean {
+  return a.structure !== undefined && world.rules.structureById[a.defId]?.placement.terrain === 'water';
+}
+
+/**
+ * Can this weapon fire at that target? The target's layer decides
+ * (canHitLayer), and card 902 adds one case: a naval yard or sub pen is a
+ * ground structure that a weapon able to hit ships may also hit, so
+ * torpedoes sink yards (research/08 section 3.1, "ships, subs,
+ * Shipyard/Sub Pen") while everything that hits the ground still does.
+ */
+export function canHitTarget(world: World, w: WeaponRules, target: Actor, shooter?: Actor): boolean {
+  const layer = targetLayer(world, target, shooter);
+  if (canHitLayer(world, w, layer)) return true;
+  return layer === 'ground' && isWaterStructure(world, target) && canHitLayer(world, w, 'naval');
 }
 
 /**
@@ -143,12 +163,11 @@ export function chooseWeapon(world: World, shooter: Actor, target: Actor | undef
     for (const w of slots) if (w && canHitLayer(world, w, 'ground')) return w;
     return null;
   }
-  const layer = targetLayer(world, target, shooter);
   const armor = armorOf(world.rules, target);
   let best: WeaponRules | null = null;
   let bestScore = 0;
   for (const w of slots) {
-    if (!w || !canHitLayer(world, w, layer)) continue;
+    if (!w || !canHitTarget(world, w, target, shooter)) continue;
     let score = (world.rules.warheadById[w.warhead]?.versus[armor] ?? 0) * 1000;
     if (distanceLeptons <= w.rangeLeptons) score *= 2;
     if (score > bestScore) {
@@ -451,5 +470,7 @@ export function updateWeapon(world: World, a: Actor): void {
   } else if (a.turretFacing !== want) return;
   if (def.noMovingFire && (!stopped || weapon.setup > 0)) return;
   if (weapon.rearm > 0 || weapon.ammo === 0) return;
+  // Card 902: a submarine surfaces first; the shot waits until it is fully up (naval.ts).
+  if (a.stealth && !surfacedToFire(world, a)) return;
   fireWhenCharged(world, a, w, target, tx, ty, charged);
 }

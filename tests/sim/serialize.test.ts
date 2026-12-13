@@ -311,6 +311,15 @@ describe('hash coverage', () => {
     const tankIndex = base405.state.actors.indexOf(tankActor);
     const svcText = JSON.stringify(serialize(base405.state, rules));
     coverActors(() => deserialize(JSON.parse(svcText), rules), [depotIndex, tankIndex], covered, wanted);
+    // Card 902: a submarine's dive state. The golden map has no sea, so a tank carries the component here; the
+    // hash mixes it in for any actor that has it.
+    const base902 = replayWorld(golden.map, golden.seed);
+    base902.enqueue({ tick: 0, player: 0, cmd: { t: 'spawn', def: 'medium_tank', owner: 0, cell: 16 * w + 19 } });
+    stepWorld(base902);
+    const diver = base902.state.actors.find((a) => a.defId === 'medium_tank')!;
+    diver.stealth = { state: 1, stage: 5, timer: 3, sonar: 7 };
+    const diveText = JSON.stringify(serialize(base902.state, rules));
+    coverActors(() => deserialize(JSON.parse(diveText), rules), [base902.state.actors.indexOf(diver)], covered, wanted);
     // Card 801: a helipad holding a helicopter with one waiting, and a transport carrying a rifleman.
     const base801 = replayWorld(golden.map, golden.seed);
     base801.enqueue({ tick: 0, player: 0, cmd: { t: 'spawn', def: 'helipad', owner: 0, cell: 13 * w + 18 } });

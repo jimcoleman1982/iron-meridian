@@ -44,7 +44,9 @@
  * and carried passengers (which have no position) are actor components
  * and fields, saved the same way and listed in hash.ts. Card 901 adds no
  * state: a ship mended beside its yard carries the depot service
- * component.
+ * component. Card 902's submarine dive state (`stealth`) is an actor
+ * component, and the transport ship carries card 801's `cargo` (its
+ * passengers keep `carrier`), saved the same way and listed in hash.ts.
  */
 import { createRng } from '../core/rng';
 import { INFANTRY_SPOTS, rebuildDerivedLayers } from './map/cells';

@@ -19,6 +19,7 @@ import { harvestCommand } from './harvest';
 import { cancelBuildCommand, holdBuildCommand, queueBuildCommand, setPrimaryCommand } from './production';
 import { assignAttack, scatterUnit, setMission, standUp } from './missions';
 import { haltMove, isInfantry, orderMove } from './movement';
+import { canBoardShip, isTransportShip, shipUnload } from './naval';
 import { toggleRepairCommand } from './repair';
 import { sellCommand } from './sell';
 import { spawnUnit } from './spawn';
@@ -267,7 +268,8 @@ function enter(world: World, player: number, cmd: Extract<Command, { t: 'enter' 
       aircraftEnterPad(world, a, t);
       continue;
     }
-    if (canBoard(world, a, t)) {
+    // Card 902: own infantry and vehicles board a transport ship that sits beside a shore.
+    if (isTransportShip(world, t) ? canBoardShip(world, a, t) : canBoard(world, a, t)) {
       standUp(a);
       haltMove(a);
       setMission(a, MISSION.enter);
@@ -282,11 +284,16 @@ function enter(world: World, player: number, cmd: Extract<Command, { t: 'enter' 
   }
 }
 
-/** Card 801: the deploy command on an own loaded transport unloads it; false when it is not one. */
+/** Card 801: the deploy command on an own loaded transport unloads it; false when it is not one. Card 902: a transport ship too. */
 function deployTransport(world: World, player: number, id: unknown): boolean {
   if (!Number.isInteger(id)) return false;
   const a = getActor(world.state, id as number);
-  if (!a || a.dead || a.owner !== player || !a.air || !a.cargo) return false;
+  if (!a || a.dead || a.owner !== player || !a.cargo) return false;
+  if (isTransportShip(world, a)) {
+    shipUnload(world, a);
+    return true;
+  }
+  if (!a.air) return false;
   aircraftUnload(world, a);
   return true;
 }
@@ -294,7 +301,8 @@ function deployTransport(world: World, player: number, id: unknown): boolean {
 /** Unload (card 801): each listed own transport with passengers lands at the cell (or where it is) and lets them out. */
 function unload(world: World, player: number, cmd: Extract<Command, { t: 'unload' }>): void {
   if (cmd.cell !== undefined && !inGrid(world, cmd.cell)) return;
-  for (const a of ownUnits(world, player, cmd.ids)) aircraftUnload(world, a, cmd.cell);
+  // Card 902: a transport ship sails to the cell (if given) and unloads onto the shore there.
+  for (const a of ownUnits(world, player, cmd.ids)) if (!aircraftUnload(world, a, cmd.cell)) shipUnload(world, a, cmd.cell);
 }
 
 const isOverride = (v: unknown): v is (typeof DAMAGE_OVERRIDES)[number] => (DAMAGE_OVERRIDES as readonly unknown[]).includes(v);

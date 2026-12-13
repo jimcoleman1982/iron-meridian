@@ -196,7 +196,14 @@ export type SimEvent =
   /** Card 801: a unit stepped aboard a landed transport (`id` leaves the map; the transport's `cargo` lists it). */
   | (At & { kind: 'boarded'; id: ActorId; transport: ActorId; owner: PlayerId })
   /** Card 801: a passenger stepped out of a landed transport onto `cell`. */
-  | (At & { kind: 'unloaded'; id: ActorId; transport: ActorId; owner: PlayerId; cell: number });
+  | (At & { kind: 'unloaded'; id: ActorId; transport: ActorId; owner: PlayerId; cell: number })
+  /** Card 902: a submarine finished diving; it is hidden from its enemies until it surfaces. */
+  | (At & { kind: 'submerged'; id: ActorId; owner: PlayerId })
+  /**
+   * Card 902: a submarine began to surface (it shows again from this tick). `cause`: fire (it wants to
+   * shoot), damage, scanner (an enemy ship, infantry or sensor building next to it) or sonar.
+   */
+  | (At & { kind: 'surfacing'; id: ActorId; owner: PlayerId; cause: 'fire' | 'damage' | 'scanner' | 'sonar' });
 
 export type SimEventKind = SimEvent['kind'];
 export type SimEventOf<K extends SimEventKind> = Extract<SimEvent, { kind: K }>;
@@ -256,6 +263,8 @@ export const SIM_EVENT_KINDS = [
   'gameOver',
   'boarded',
   'unloaded',
+  'submerged',
+  'surfacing',
 ] as const satisfies readonly SimEventKind[];
 
 type Listener = (e: SimEvent) => void;

@@ -26,6 +26,10 @@
  *   show at once), frame = connection mask to walls of the same type, the
  *   `damaged` set once the wall lost a level. The terrain layer no longer
  *   draws them.
+ * - Submarines (card 902): faded by how far under they are, down to half
+ *   alpha fully submerged. Enemies never get that far: the renderer's
+ *   `hidden` test (actorVisibleTo) drops a submerged enemy sub, so only its
+ *   own side sees it, half faded.
  * - Projectiles: `proj.<id>` at their flight facing, raised by their
  *   height with a black silhouette on the ground under arcing shells;
  *   PROJECTILE_FALLBACKS draw nothing in flight.
@@ -378,6 +382,8 @@ export class ActorLayer {
     const r = this.record(a, turret !== null, aircraft ? this.air : this.ground);
     const key = sortKey(at.y, a.id);
     r.body.zIndex = key;
+    // Card 902: a submarine fades as it dives.
+    r.body.alpha = this.diveAlpha(a);
     const ramp = this.rampOf(a.owner);
     let n = this.place(r.body, body.id, body.sprite, pick, x, y, ramp, chute > 0 ? { x, y: Math.round(at.y) } : { x, y }) ? 1 : 0;
     if (r.turret) {
@@ -390,6 +396,14 @@ export class ActorLayer {
       }
     }
     return n;
+  }
+
+  /** Card 902: 1 at the surface down to 0.5 fully submerged, by the stage of the dive. */
+  private diveAlpha(a: Actor): number {
+    const st = a.stealth;
+    const stages = this.rules?.unitById[a.defId]?.naval?.submerge?.cloakStages ?? 0;
+    if (!st || stages <= 0) return 1;
+    return 1 - (0.5 * Math.min(st.stage, stages)) / stages;
   }
 
   private drawProjectile(a: Actor, viewX: number, viewY: number, viewW: number, viewH: number): number {

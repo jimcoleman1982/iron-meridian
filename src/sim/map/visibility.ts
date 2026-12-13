@@ -180,14 +180,28 @@ export function cellVisibleTo(state: Pick<WorldState, 'revealed' | 'visibleNow' 
 }
 
 /**
+ * Card 902: a submarine's dive states (`StealthState.state`, driven by
+ * src/sim/systems/naval.ts). Kept here, with the visibility rule that reads
+ * them, so this module needs nothing from the systems.
+ */
+export const STEALTH_STATE = { surfaced: 0, diving: 1, submerged: 2, surfacing: 3 } as const;
+
+/** Card 902: a fully submerged submarine (during either transition it still shows). */
+export function isSubmerged(a: Actor): boolean {
+  return a.stealth?.state === STEALTH_STATE.submerged;
+}
+
+/**
  * Can the player see an actor? Its own and allied actors always; anyone
  * else's only in a cell the player can see (a structure counts as seen
  * when any of its solid cells is). For drawing, picking and the minimap;
  * the sim's own targeting never asks (the original AI ignored shroud).
+ * Card 902: a fully submerged submarine is hidden from everyone but its
+ * own side, wherever it is (research/08 section 4.3 and edge case 9).
  */
 export function actorVisibleTo(state: WorldState, player: PlayerId, a: Actor, fog = false): boolean {
   if (a.owner === player || state.players[player]?.alliedWith.includes(a.owner)) return true;
-  if (!a.pos) return false;
+  if (!a.pos || isSubmerged(a)) return false;
   if (cellVisibleTo(state, player, a.pos.cell, fog)) return true;
   if (!a.structure) return false;
   const map = state.map;
