@@ -13,6 +13,11 @@
  * (`simEvent`), the shroud drawing routine over the actors, HUD marks
  * from the HUD sprites, and HUD text in the m5x7 bitmap font. The F3
  * readout counts the sprites drawn each frame.
+ *
+ * Card 406: the sidebar is drawn from the chrome sprites (sidebar.ts) out
+ * of its own small atlas, from the sidebar model main.ts keeps
+ * (`setSidebarSource`). Edge scrolling ignores the sidebar except for the
+ * screen's right edge band.
  */
 import { Application, Container, Text, TextureSource, type Ticker } from 'pixi.js';
 import { CELL_PX } from '../core/fixed';
@@ -20,6 +25,10 @@ import type { SimEvent } from '../sim/events';
 import type { GameMap } from '../sim/map/types';
 import type { WorldState } from '../sim/types';
 import type { Rules } from '../sim/rules/load';
+import type { PlayerId } from '../core/ids';
+import { sidebarEdge } from '../ui/layout';
+import { unitPips } from '../ui/pips';
+import type { SidebarModel } from '../ui/sidebarModel';
 import { ScrollInputTracker } from '../input/scrollInput';
 import { ActorLayer, type SelectionView } from './actorLayer';
 import { createPlaceholderAtlas, loadGameAtlas, type SpriteAtlas, type TileAtlas } from './atlas';
@@ -33,13 +42,16 @@ import { DebugOverlay } from './debugOverlay';
 import { EffectsLayer } from './effectsLayer';
 import { PathOverlay } from './pathOverlay';
 import { SelectionLayer, type GroupSource } from './selectionLayer';
-import { SidebarPlaceholder } from './sidebar';
+import { loadSidebarAtlas, Sidebar } from './sidebar';
 import { TerrainLayer } from './terrainLayer';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH, TACTICAL_HEIGHT, TACTICAL_WIDTH, fitScreen } from './view';
 
 export class GameRenderer {
   private readonly world = new Container();
-  private readonly sidebar: SidebarPlaceholder;
+  private readonly sidebar: Sidebar;
+  private sidebarSource: { model: SidebarModel; state: () => WorldState; rules: () => Rules; player: PlayerId } | null = null;
+  /** Pointer in logical pixels (unclamped), for the sidebar's edge scroll rule. */
+  private pointer = { x: -1, y: -1 };
   private readonly debug: DebugOverlay;
   private readonly shadows = new ShadowLayer(TACTICAL_WIDTH, TACTICAL_HEIGHT);
   /** Status line in the bitmap font; a plain Text only if the glyph sheet failed to load (so load errors still show). */
@@ -56,6 +68,8 @@ export class GameRenderer {
   private revealSource: RevealSource | null = null;
   private paths: PathOverlay | null = null;
   private camera: Camera | null = null;
+  /** Width in cells of the map set last, to turn event cells into x, y. */
+  private mapW = 0;
   private readonly frameHooks: ((dtMs: number) => void)[] = [];
   private readonly keyHooks: ((e: KeyboardEvent) => void)[] = [];
 
@@ -63,9 +77,11 @@ export class GameRenderer {
     private readonly app: Application,
     /** The game view's sprites, or null if they failed to load. */
     readonly art: SpriteAtlas | null,
+    /** The sidebar's sprites (chrome, cameos, emblems, glyphs), or null if they failed to load. */
+    uiArt: SpriteAtlas | null,
   ) {
     this.atlas = createPlaceholderAtlas();
-    this.sidebar = new SidebarPlaceholder(art);
+    this.sidebar = new Sidebar(uiArt);
     this.debug = new DebugOverlay(art);
     if (art) {
       const status = new BitmapText(art, 'm5x7', 0xd0d0d0);
@@ -89,6 +105,15 @@ export class GameRenderer {
         for (const hook of this.keyHooks) hook(e);
       }
     });
+    const track = (e: PointerEvent): void => {
+      const rect = app.canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      this.pointer = {
+        x: Math.floor(((e.clientX - rect.left) * LOGICAL_WIDTH) / rect.width),
+        y: Math.floor(((e.clientY - rect.top) * LOGICAL_HEIGHT) / rect.height),
+      };
+    };
+    window.addEventListener('pointermove', track);
     app.ticker.add(this.frame, this);
   }
 
@@ -106,7 +131,8 @@ export class GameRenderer {
       autoDensity: false,
     });
     host.appendChild(app.canvas);
-    const r = new GameRenderer(app, await loadGameAtlas(import.meta.env.BASE_URL));
+    const [art, uiArt] = await Promise.all([loadGameAtlas(import.meta.env.BASE_URL), loadSidebarAtlas(import.meta.env.BASE_URL)]);
+    const r = new GameRenderer(app, art, uiArt);
     const fit = (): void => {
       const f = fitScreen(window.innerWidth, window.innerHeight, window.devicePixelRatio);
       app.canvas.style.width = `${f.cssWidth}px`;
@@ -119,12 +145,20 @@ export class GameRenderer {
     return r;
   }
 
-  /** Shows a line of text over the tactical view (loading and errors). Empty hides it. */
   /** Extra lines for the F3 readout, read when it redraws. */
   setDebugLines(source: () => string[]): void {
     this.debug.setLines(source);
   }
 
+  /**
+   * What the sidebar draws (card 406): the model main.ts updates each frame
+   * and the world it reads. Until this is set the sidebar shows its chrome only.
+   */
+  setSidebarSource(source: { model: SidebarModel; state: () => WorldState; rules: () => Rules; player: PlayerId }): void {
+    this.sidebarSource = source;
+  }
+
+  /** Shows a line of text over the tactical view (loading and errors). Empty hides it. */
   setStatus(text: string): void {
     if (this.status instanceof BitmapText) {
       this.status.setText(text);
@@ -153,6 +187,8 @@ export class GameRenderer {
   /** Feeds a sim event to the effects (fired, impact, destroyed) and the infantry fire anims. */
   simEvent(e: SimEvent): void {
     if (e.kind === 'fired') this.actors?.noteFired(e);
+    // Card 404: ore growth, spread and scooping redraw that cell's terrain chunk and radar pixel.
+    if (e.kind === 'resourceChanged' && this.mapW > 0) this.invalidateCell(e.cell % this.mapW, Math.floor(e.cell / this.mapW));
     this.effects?.handle(e);
   }
 
@@ -160,6 +196,7 @@ export class GameRenderer {
   setMap(map: GameMap): void {
     this.terrain?.destroy();
     this.terrain = new TerrainLayer(this.app.renderer, map, this.atlas);
+    this.mapW = map.w;
     this.world.addChildAt(this.terrain.container, 0);
     this.sidebar.setMap(map, this.atlas);
     this.camera = new Camera(cameraBounds(map.bounds, TACTICAL_WIDTH, TACTICAL_HEIGHT), TACTICAL_WIDTH, TACTICAL_HEIGHT);
@@ -190,6 +227,7 @@ export class GameRenderer {
     this.paths = new PathOverlay(state, selection);
     if (wasShown) this.paths.toggle();
     const art = this.art;
+    this.sidebar.setPlayer(state.players[localPlayer]?.faction ?? 'concord');
     const actors = new ActorLayer(state, rules, art, this.shadows);
     this.actors = actors;
     this.effects = new EffectsLayer(state, actors, rules, art);
@@ -197,6 +235,8 @@ export class GameRenderer {
     this.ghost = new PlacementLayer(state, rules, localPlayer, art);
     this.shroud = new ShroudLayer(state.map.w, state.map.h, art, this.revealSource);
     this.marks = new SelectionLayer(state, selection, groups, (id, x, y) => actors.drawPosition(id, x, y), rules, art);
+    // Card 406: harvester load pips (card 404's cargo and gems out of capacity), aircraft ammo otherwise.
+    this.marks.pipSource = { pips: (a) => unitPips(rules, a) };
     // Smudges (card 401) lie on the terrain; the path and zone overlay (F4) sits between the terrain and the units;
     // then the shadows of everything (card 607), the actors, effects, the placement ghost (card 401), the shroud
     // over all of the world, and the selection marks on top.
@@ -256,8 +296,12 @@ export class GameRenderer {
     for (const hook of this.frameHooks) hook(ticker.elapsedMS);
     this.debug.sample(dt);
     const cam = this.camera;
+    const sb = this.sidebarSource;
+    if (sb) this.sidebar.update(sb.model, sb.state(), sb.rules(), sb.player, dt);
     if (cam && this.terrain) {
-      cam.update(dt, this.input.read());
+      const input = this.input.read();
+      input.edge = sidebarEdge(input.edge, this.pointer.x, this.pointer.y);
+      cam.update(dt, input);
       this.world.position.set(-cam.x, -cam.y);
       this.terrain.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);
       this.smudges?.update(cam.x, cam.y, TACTICAL_WIDTH, TACTICAL_HEIGHT);

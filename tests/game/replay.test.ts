@@ -76,8 +76,8 @@ describe('replays recorded from a live game', () => {
     const replay = JSON.parse(JSON.stringify(game.exportReplay('test'))) as Replay;
     expect(replay).toMatchObject({ description: 'test', map: 'dev-flat', ticks: 400, hashEvery: 30, rulesHash: rules.hash });
     // Player 0's MCV and 13-unit start force (card 401), player 1's 12-unit enemy force (card 302), its 9-unit
-    // outpost (card 303) and the outpost's power plant and pillbox (card 401).
-    expect(replay.commands.filter((c) => c.cmd.t === 'spawn')).toHaveLength(37);
+    // outpost (card 303), the outpost's power plant and pillbox (card 401) and player 1's MCV (card 406).
+    expect(replay.commands.filter((c) => c.cmd.t === 'spawn')).toHaveLength(38);
     expect(game.world.state.actors.filter((a) => a.structure).map((a) => a.defId)).toEqual(['power_plant', 'pillbox', 'construction_yard']);
     expect(replay.hashes).toHaveLength(13);
     expect(replayFileName(replay)).toBe('iron-meridian-replay-dev-flat-t400.json');

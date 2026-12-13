@@ -15,8 +15,7 @@ import { zoneOf } from '../sim/map/zones';
 import { spreadDestinations } from '../sim/path/groupDest';
 import { loadMap } from '../sim/map/load';
 import type { GameMap } from '../sim/map/types';
-import { BUNDLED_CONTENT, defaultRules, loadRules, type Rules } from '../sim/rules/load';
-import type { RawContent } from '../sim/rules/schema';
+import { defaultRules, type Rules } from '../sim/rules/load';
 import { placementCells } from '../sim/systems/structures';
 import { stepWorld } from '../sim/tick';
 import type { World } from '../sim/world';
@@ -224,27 +223,35 @@ function offsetCell(map: GameMap, cell: number, dx: number, dy: number): number 
 
 /**
  * A game on a map with one player per start (factions alternate west and
- * east). Card 401 setup: player 0 gets an MCV on its start and a small
- * test force south of it, kept off the yard's footprint. Card 302: player 1
- * gets the enemy force around the second start. Card 303: player 1 also
- * gets a forward post across the river from player 0, which card 401 gives
- * a power plant and a pillbox.
+ * east), each with the default credits. Card 401 setup: player 0 gets an
+ * MCV on its start and a small test force south of it, kept off the yard's
+ * footprint. Card 302: player 1 gets the enemy force around the second
+ * start. Card 303: player 1 also gets a forward post across the river from
+ * player 0, which card 401 gives a power plant and a pillbox. Card 406:
+ * player 1 also gets an MCV, spawned last (so every earlier id is
+ * unchanged) on its start, which the enemy force keeps clear of.
  */
 export function createGame(map: GameMap, rules: Rules = defaultRules(), seed = DEFAULT_SEED): Game {
   const world = newSkirmishWorld(map, rules, seed);
   const game = new Game(world, 0, new ReplayRecorder(map.id, seed, rules.hash));
+  /** The start cell and the yard footprint an MCV deploying there takes, kept clear of the start forces. */
+  const yardCells = (cell: number): Set<number> => {
+    const yard = rules.structureById[rules.unitById[START_UNIT]?.deploysTo ?? ''];
+    const keep = new Set<number>(yard ? placementCells(world.state, yard, offsetCell(map, cell, -1, -1)) : []);
+    keep.add(cell);
+    return keep;
+  };
   const start = map.starts[0];
   if (start) {
     game.enqueue({ tick: 0, player: 0, cmd: { t: 'spawn', def: START_UNIT, owner: 0, cell: start.cell } });
-    const yard = rules.structureById[rules.unitById[START_UNIT]?.deploysTo ?? ''];
-    const keep = new Set<number>(yard ? placementCells(world.state, yard, offsetCell(map, start.cell, -1, -1)) : []);
-    keep.add(start.cell);
+    const keep = yardCells(start.cell);
     const at = offsetCell(map, start.cell, START_FORCE_OFFSET.x, START_FORCE_OFFSET.y);
     if (at >= 0) for (const cmd of forceSpawnCommands(world, 0, at, START_FORCE, FACING_EAST, keep)) game.enqueue({ tick: 0, player: 0, cmd });
   }
   const enemy = map.starts[1];
   if (enemy && world.state.players[1]) {
-    for (const cmd of forceSpawnCommands(world, 1, enemy.cell, ENEMY_FORCE, FACING_WEST)) game.enqueue({ tick: 0, player: 1, cmd });
+    const enemyKeep = yardCells(enemy.cell);
+    for (const cmd of forceSpawnCommands(world, 1, enemy.cell, ENEMY_FORCE, FACING_WEST, enemyKeep)) game.enqueue({ tick: 0, player: 1, cmd });
     const post = start ? offsetCell(map, start.cell, OUTPOST_OFFSET.x, OUTPOST_OFFSET.y) : -1;
     if (post >= 0) {
       const keep = new Set<number>();
@@ -257,24 +264,19 @@ export function createGame(map: GameMap, rules: Rules = defaultRules(), seed = D
       }
       for (const cmd of forceSpawnCommands(world, 1, post, ENEMY_OUTPOST, FACING_WEST, keep)) game.enqueue({ tick: 0, player: 1, cmd });
     }
+    game.enqueue({ tick: 0, player: 1, cmd: { t: 'spawn', def: START_UNIT, owner: 1, cell: enemy.cell } });
   }
   return game;
 }
 
-let devRules: Rules | null = null;
-
 /**
- * The rules the browser session plays with: the bundled content with
- * `debugCommands` on, so the B key can place a power plant for free until
- * production (card 403) fills the structure slot. Its content hash differs
- * from the shipped rules, as for every debug build.
+ * The rules the browser session plays with: the bundled content as
+ * shipped, so `debugCommands` is off and every structure goes through
+ * production and the sidebar (card 406). Card 401's free B key placement
+ * is gone with it.
  */
 export function devSessionRules(): Rules {
-  if (devRules) return devRules;
-  const raw = JSON.parse(JSON.stringify(BUNDLED_CONTENT)) as RawContent & { rules: { flags: { debugCommands: { value: boolean } } } };
-  raw.rules.flags.debugCommands.value = true;
-  devRules = loadRules(raw);
-  return devRules;
+  return defaultRules();
 }
 
 export interface Session {

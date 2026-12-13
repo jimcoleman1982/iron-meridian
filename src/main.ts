@@ -4,15 +4,21 @@ import { IndexedDbSaveStore, quickLoad, quickSave, type CameraState } from './ga
 import { loadSession, mapUrlFromQuery } from './game/session';
 import { MouseOrders } from './input/mouse';
 import { Placement } from './input/placement';
+import { SidebarInput, type SidebarAdvisorLine } from './input/sidebarInput';
 import { ControlGroups, dropRemovedUnits, GroupKeys, movers, Selection } from './input/selection';
 import type { ActorLayer } from './render/actorLayer';
 import { GameRenderer } from './render/renderer';
 import { TACTICAL_HEIGHT, TACTICAL_WIDTH } from './render/view';
+import { structureReadyInSlot } from './sim/systems/production';
 import type { WorldState } from './sim/types';
 import { getActor } from './sim/world';
+import { SidebarModel } from './ui/sidebarModel';
 
-/** Card 401 debug key: B starts placing this structure in the dev session (free while rules allow debug commands). */
-const DEBUG_PLACE_DEF = 'power_plant';
+/** Advisor lines the sidebar asks for, shown as a notice until the advisor queue (card 503) plays them. */
+const ADVISOR_TEXT: Record<SidebarAdvisorLine, string> = {
+  buildingInProgress: 'Unable to comply. Building in progress.',
+  unavailable: 'Unable to comply.',
+};
 
 /** Radius in cells of the `?shroud=test` stand-in sight (card 607 check, until card 501's real sight). */
 const TEST_SIGHT_CELLS = 5;
@@ -74,7 +80,12 @@ async function boot(): Promise<void> {
     const selection = new Selection();
     const groups = new ControlGroups();
     const placement = new Placement();
-    const mouse = new MouseOrders(renderer.canvas, renderer, game, selection, placement);
+    // Card 406: the sidebar's state, its pointer input, and what it draws from.
+    const sidebar = new SidebarModel(game.localPlayer);
+    const sidebarInput = new SidebarInput(sidebar, game, placement);
+    const mouse = new MouseOrders(renderer.canvas, renderer, game, selection, placement, sidebarInput, sidebar.modes);
+    renderer.setSidebarSource({ model: sidebar, state: () => game.world.state, rules: () => game.world.rules, player: game.localPlayer });
+    game.bus.onAny((e) => sidebar.noteEvent(e));
     let actors: ActorLayer;
     // Card 607: ?shroud=test draws the shroud over a stand-in reveal around the local player's units.
     const shroudTest = new URLSearchParams(window.location.search).get('shroud') === 'test';
@@ -115,6 +126,9 @@ async function boot(): Promise<void> {
     });
     renderer.onFrame((dtMs) => {
       actors.setAlpha(loop.advance(dtMs).alpha);
+      sidebar.update(game.world.state, game.world.rules, dtMs);
+      // A structure being placed whose slot was cancelled (right click on its icon) leaves placement mode.
+      if (placement.defId && !structureReadyInSlot(game.world.state.players[game.localPlayer], placement.defId)) placement.cancel();
       // The view may scroll under a drag: keep the band anchored in the world.
       mouse.refreshDrag();
     });
@@ -132,6 +146,11 @@ async function boot(): Promise<void> {
     });
     game.bus.on('placementRefused', (e) => {
       if (e.player === game.localPlayer) notice('Cannot deploy here.');
+    });
+    // Card 406: refused sidebar clicks and money running short, as notices until the advisor (card 503).
+    sidebarInput.onRefused = (_id, line) => notice(ADVISOR_TEXT[line]);
+    game.bus.on('insufficientFunds', (e) => {
+      if (e.player === game.localPlayer) notice('Insufficient funds.');
     });
     const camera = (): CameraState => renderer.screenToWorld(0, 0) ?? { x: 0, y: 0 };
     const store = new IndexedDbSaveStore();
@@ -152,6 +171,8 @@ async function boot(): Promise<void> {
         }
         game.replace(loaded.world, loaded.recorder);
         selection.clear();
+        placement.cancel();
+        sidebar.reset();
         renderer.setMap(loaded.world.state.map);
         attach(loaded.world.state);
         renderer.centerView(loaded.camera.x + TACTICAL_WIDTH / 2, loaded.camera.y + TACTICAL_HEIGHT / 2);
@@ -190,9 +211,6 @@ async function boot(): Promise<void> {
           const a = getActor(state, id);
           if (a && !a.dead && a.owner === game.localPlayer && game.world.rules.unitById[a.defId]?.deploysTo) game.issue({ t: 'deploy', id });
         }
-      } else if (e.code === 'KeyB' && plain) {
-        // Card 401 debug key: place a power plant (the sidebar starts placement from card 406).
-        placement.start(DEBUG_PLACE_DEF);
       } else if ((e.code === 'KeyS' || e.code === 'KeyX') && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
         // Card 303: S stops the selected units, X scatters them.
         selection.prune(game.world.state);

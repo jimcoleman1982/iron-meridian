@@ -16,8 +16,12 @@ export const TACTICAL_WIDTH = SIDEBAR_X;
 export const TACTICAL_HEIGHT = LOGICAL_HEIGHT;
 export { CELL_PX };
 
-/** Radar panel inside the sidebar (research/06 section 2.1 and 2.3). */
-export const RADAR = { x: 480, y: 14, w: 160, h: 140, innerW: 146, innerH: 130 } as const;
+/**
+ * Radar panel inside the sidebar (research/06 sections 2.1 and 2.3): the
+ * chrome's radar frame, 160 x 138 at (480, 16), with the 146 x 130 map
+ * window centered in it at (487, 20) (card 406, SIDEBAR_LAYOUT).
+ */
+export const RADAR = { x: 480, y: 16, w: 160, h: 138, innerW: 146, innerH: 130 } as const;
 
 export interface ScreenFit {
   /** Device pixels per logical pixel, a whole number of at least 1. */
