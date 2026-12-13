@@ -2,7 +2,7 @@
  "description": "30 mixed units (10 medium tanks, 10 light tanks, 10 riflemen) group-moved across the dev map river and back",
  "map": "dev-flat",
  "seed": 6550,
- "rulesHash": 1468031087,
+ "rulesHash": 1260471695,
  "ticks": 2310,
  "hashEvery": 30,
  "commands": [

@@ -89,6 +89,26 @@ const common = {
   note: v.optional(Text),
 };
 
+/**
+ * Card 1101: AI strength metadata (research/05 "What this means" item 9).
+ * src/sim/ai/strength.ts derives every rating from the weapons and the
+ * warhead versus armor table; a row adds this block only where the table
+ * does not describe what the unit is worth to the AI (a damage override,
+ * an unarmed saboteur, a healer). Each field present replaces the derived
+ * value. Ratings are damage per 10 game seconds against that target class,
+ * the threat value is on the scale strength.ts documents.
+ */
+const AiStrengthSchema = v.strictObject({
+  threat: v.optional(NonNegInt),
+  antiAir: v.optional(NonNegInt),
+  antiArmor: v.optional(NonNegInt),
+  antiInfantry: v.optional(NonNegInt),
+  /** Layers it can attack, when its weapons alone do not say (or say too much). */
+  targets: v.optional(v.array(v.picklist(TARGET_LAYERS))),
+  source: SourceSchema,
+  note: v.optional(Text),
+});
+
 /** Fields every raw entry may have before extends is resolved. */
 export const RawEntrySchema = v.looseObject({
   id: IdSchema,
@@ -235,6 +255,8 @@ export const UnitSchema = v.strictObject({
   naval: v.optional(NavalSchema),
   cargo: v.optional(CargoSchema),
   special: v.optional(SpecialSchema),
+  /** Card 1101: AI strength overrides (see AiStrengthSchema). */
+  ai: v.optional(AiStrengthSchema),
 });
 export type UnitDef = v.InferOutput<typeof UnitSchema>;
 
@@ -391,6 +413,8 @@ export const StructureSchema = v.strictObject({
   /** Explodes when destroyed (barrels). */
   explodes: flag(false),
   mine: v.optional(MineSchema),
+  /** Card 1101: AI strength overrides (see AiStrengthSchema). */
+  ai: v.optional(AiStrengthSchema),
 });
 export type StructureDef = v.InferOutput<typeof StructureSchema>;
 

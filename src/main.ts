@@ -9,6 +9,7 @@ import { Placement } from './input/placement';
 import { SidebarInput } from './input/sidebarInput';
 import { ControlGroups, dropRemovedUnits, Selection } from './input/selection';
 import type { ActorLayer } from './render/actorLayer';
+import { installAiOverlay } from './render/aiOverlay';
 import { GameRenderer } from './render/renderer';
 import { TACTICAL_HEIGHT, TACTICAL_WIDTH } from './render/view';
 import { structureReadyInSlot } from './sim/systems/production';
@@ -181,6 +182,8 @@ async function boot(): Promise<void> {
     });
     // Card 503: the advisor, unit acknowledgements, placeholder beeps and the hotkey table (src/audio/install.ts).
     installAudioAndKeys({ renderer, game, selection, groups, sidebar, sidebarInput, mouse, loop });
+    // Card 1101: the F7 AI overlay (knowledge, map analysis, base circles).
+    installAiOverlay(renderer, () => game.world);
     // A handle for inspecting a running game from the browser console (single player, nothing secret).
     (window as unknown as { ironMeridian?: unknown }).ironMeridian = { game, selection, sidebar, placement, renderer };
     renderer.setStatus('');

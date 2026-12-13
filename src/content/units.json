@@ -115,6 +115,7 @@
     "sight": 4,
     "crushable": true,
     "infantry": {"canCrawl": true, "infiltrate": true, "engineer": true},
+    "ai": {"threat": 50, "source": "ours", "note": "Card 1101: unarmed, but one engineer takes a damaged structure, so it is worth hunting"},
     "tags": ["infantry", "engineer", "support", "ground"],
     "voiceAliases": ["engineer", "engineers", "field engineer", "works engineer"],
     "source": "ra1-rules"
@@ -137,6 +138,7 @@
     "sight": 5,
     "crushable": true,
     "infantry": {"canCrawl": true, "infiltrate": true, "disguise": true},
+    "ai": {"threat": 25, "source": "ours", "note": "Card 1101: unarmed saboteur; infiltration gives away the base"},
     "tags": ["infantry", "spy", "support", "ground"],
     "voiceAliases": ["spy", "spies", "agent", "magpie", "magpie agent"],
     "source": "ra1-rules"
@@ -159,6 +161,7 @@
     "sight": 5,
     "crushable": true,
     "infantry": {"canCrawl": true, "infiltrate": true, "thief": true},
+    "ai": {"threat": 50, "source": "ours", "note": "Card 1101: unarmed, but steals half the credits of a refinery or silo"},
     "tags": ["infantry", "thief", "support", "ground"],
     "voiceAliases": ["thief", "thieves", "pilferer", "jackdaw"],
     "source": "ra1-rules"
@@ -207,6 +210,7 @@
     "primary": "medic_heal",
     "crushable": true,
     "infantry": {"canCrawl": true, "medic": true},
+    "ai": {"threat": 25, "source": "ours", "note": "Card 1101: heals instead of hurting; worth something to a squad, nothing on its own"},
     "tags": ["infantry", "medic", "healer", "support", "ground"],
     "voiceAliases": ["medic", "medics", "field medic", "healer", "doctor"],
     "source": "ra1-rules",
@@ -232,6 +236,7 @@
     "crushable": true,
     "guardRange": 7,
     "infantry": {"canCrawl": false, "isCanine": true},
+    "ai": {"antiInfantry": 150, "source": "ours", "note": "Card 1101: the bite is a damage override (the bitten soldier dies), which the versus table cannot rate; rated like a flamethrower against infantry, nothing against anything else"},
     "tags": ["infantry", "dog", "anti_infantry", "combat", "ground"],
     "voiceAliases": ["dog", "dogs", "attack dog", "hound", "hounds", "quarry hound"],
     "source": "ra1-rules",
@@ -489,6 +494,7 @@
     "rearmAt": ["service_depot"],
     "special": {"mineLayer": {"minesByFaction": {"concord": "av_mine", "directorate": "ap_mine"}}},
     "crewed": true,
+    "ai": {"threat": 40, "source": "ours", "note": "Card 1101: unarmed itself; the mines it lays hurt infantry and vehicles"},
     "tags": ["vehicle", "minelayer", "support", "ground"],
     "voiceAliases": ["minelayer", "minelayers", "mine layer", "plover", "shale"],
     "source": "ra1-rules",
