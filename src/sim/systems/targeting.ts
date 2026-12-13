@@ -6,7 +6,7 @@
  * `canTarget` is the one place the targeting rules live:
  * - a unit never targets itself, a projectile, or anything dead or without
  *   hit points,
- * - allies (same owner until alliances exist) are never targets, except
+ * - allied actors (the same owner, or allied players, card 405) are never targets, except
  *   by force fire, and except for medics, which target only hurt friendly
  *   infantry,
  * - attack dogs target infantry only,
@@ -34,11 +34,12 @@ import type { Actor, WorldState } from '../types';
 import type { World } from '../world';
 import { getActor } from '../world';
 import { structurePowered } from './power';
+import { isAllied } from './victory';
 import { chooseWeapon } from './weapons';
 
-/** Allied players. Each player is its own side until alliances exist (skirmish teams, card 1302). */
-export function isAlly(_state: WorldState, a: PlayerId, b: PlayerId): boolean {
-  return a === b;
+/** Allied players: the same player, or a pair in the card 405 alliance table (victory.ts). */
+export function isAlly(state: WorldState, a: PlayerId, b: PlayerId): boolean {
+  return isAllied(state, a, b);
 }
 
 /** True for an actor that can be shot at all: alive, with hit points and a position, not a projectile. */

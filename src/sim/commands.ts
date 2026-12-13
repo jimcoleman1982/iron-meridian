@@ -5,15 +5,15 @@
  * command itself (ownership, terrain, ...) and silently drops what fails;
  * nothing from input is trusted.
  *
- * Card 403 adds the production commands; later cards add sell and the rest.
+ * Card 403 adds the production commands; card 405 sell, repair and enter.
  */
 import type { ActorId, PlayerId } from '../core/ids';
 import type { DamageOverride } from './rules/schema';
 
 /**
  * Missions a command may set directly (card 303). Move and Attack come with
- * their own commands, Harvest with the harvest command (card 404); Enter and
- * Unload with the cards that use them.
+ * their own commands, Harvest with the harvest command (card 404), Enter
+ * with the enter command (card 405); Unload with the card that uses it.
  */
 export const ORDERABLE_MISSIONS = ['guard', 'areaGuard', 'hunt', 'sticky', 'sleep'] as const;
 export type OrderableMission = (typeof ORDERABLE_MISSIONS)[number];
@@ -80,6 +80,30 @@ export type Command =
    * on ore is never an order (right click only cancels).
    */
   | { t: 'harvest'; ids: ActorId[]; cell?: number }
+  /**
+   * Sell (card 405): the player's own finished structure plays its build-up
+   * backwards and is removed, refunding sellRefundPercent of its
+   * valueForRefund into credits (stored ore that no longer fits moves to
+   * credits first); crewed structures let survivors out. Refused silently
+   * when the structure is not the player's, not idle, or not sellable.
+   * What the sell cursor's left click sends (cards 406 and 502).
+   */
+  | { t: 'sellStructure'; id: ActorId }
+  /**
+   * Repair toggle (card 405): turns the wrench on (a damaged, repairable,
+   * idle own structure) or off. What the repair cursor's left click sends.
+   */
+  | { t: 'toggleRepair'; id: ActorId }
+  /**
+   * Enter (card 405): each listed own unit goes on the Enter mission against
+   * `target`, walks next to it and acts: an engineer captures an enemy
+   * structure at or below the capture threshold, damages it above, or mends
+   * an own or allied damaged one (consumed in every case); a damaged vehicle
+   * docks at an own or allied service depot and is mended. Units with
+   * nothing to do there are left alone (enterAction in
+   * src/sim/systems/capture.ts says what each would do, for the cursor).
+   */
+  | { t: 'enter'; ids: ActorId[]; target: ActorId }
   /** Deploy (D key, or a click on the selected MCV itself, card 401): the MCV becomes its construction yard. */
   | { t: 'deploy'; id: ActorId }
   /** Stop (S key, card 303): drop the target and the move, guard where each unit stands. */

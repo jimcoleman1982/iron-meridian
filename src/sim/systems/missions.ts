@@ -22,8 +22,14 @@
  *   it was pulled off one by retaliation, else where it stands.
  * - Sticky: never moves; fires at what comes within weapon range.
  * - Harvest (card 404): the harvester state machine in harvest.ts.
- * - Enter and Unload are stubs for cards 902 and 1001; Sleep does nothing
- *   at all.
+ * - Enter (card 405): walks next to a structure and acts on it once there
+ *   (capture.ts says what: an engineer captures, damages or mends it, a
+ *   damaged vehicle docks at a service depot and stays docked while
+ *   repair.ts mends it). A unit that stops short asks again up to
+ *   `enterRetryLimit` times, then guards; so does one whose target died or
+ *   no longer offers anything. Entering anything else (transports, spies)
+ *   is a stub for cards 902 and 1001: walk to the target, then guard.
+ * - Unload is a stub for card 902; Sleep does nothing at all.
  *
  * Target choice (best target) is in targeting.ts.
  *
@@ -47,8 +53,11 @@ import type { Actor, Mission } from '../types';
 import type { World } from '../world';
 import { getActor } from '../world';
 import { armorOf } from './damage';
+import { engineerEnter, enterAction } from './capture';
 import { updateHarvest } from './harvest';
 import { canEnter, haltMove, orderMove } from './movement';
+import { dockAtDepot, updateService } from './repair';
+import { nextToStructure } from './structures';
 import { canAutoTarget, canTargetActor, isAlly, longestRange, scanMap, scanNearby, targetValue } from './targeting';
 import { canHitLayer, chooseWeapon, clearTarget, targetLayer } from './weapons';
 
@@ -59,8 +68,9 @@ export function newMission(kind: number, home: number): Mission {
   return { kind, target: NO_ACTOR, cell: -1, home, goal: -1, wait: 0 };
 }
 
-/** Switches a unit to a mission with no target. `home` is the guard point (-1 for none). */
+/** Switches a unit to a mission with no target. `home` is the guard point (-1 for none). Any order undocks a unit from a depot (card 405). */
 export function setMission(a: Actor, kind: number, home = -1): void {
+  if (a.service) delete a.service;
   const m = a.mission;
   if (!m) {
     a.mission = newMission(kind, home);
@@ -334,13 +344,26 @@ function endAttack(a: Actor, m: Mission): void {
   setMission(a, MISSION.guard, home >= 0 ? home : standCell(a));
 }
 
-/** Enter (stub until cards 902 and 1001): walk to the target, then guard. */
+/**
+ * Enter (card 405 for structures, see the file header). `goal` is the cell
+ * last asked for, `wait` the retries spent.
+ */
 function enterTick(world: World, a: Actor, m: Mission): void {
+  if (a.service) {
+    // Docked at a depot: repair.ts mends it and lets it go.
+    updateService(world, a);
+    return;
+  }
   const t = m.target === NO_ACTOR ? undefined : getActor(world.state, m.target);
   if (!t?.pos || t.dead || !a.mobile) {
     setMission(a, MISSION.guard, standCell(a));
     return;
   }
+  if (t.structure) {
+    enterStructureTick(world, a, m, t);
+    return;
+  }
+  // Stub until cards 902 and 1001: walk to the target, then guard.
   if (isMoving(a)) return;
   if (m.goal === t.pos.cell || a.pos!.cell === t.pos.cell) {
     setMission(a, MISSION.guard, standCell(a));
@@ -348,6 +371,37 @@ function enterTick(world: World, a: Actor, m: Mission): void {
   }
   orderMove(world, a, t.pos.cell);
   m.goal = t.pos.cell;
+}
+
+/** Enter against a structure: walk next to it, then capture, damage, mend or dock. */
+function enterStructureTick(world: World, a: Actor, m: Mission, t: Actor): void {
+  const action = enterAction(world, a, t);
+  if (action === 'none') {
+    haltMove(a);
+    setMission(a, MISSION.guard, standCell(a));
+    return;
+  }
+  if (isMoving(a)) return;
+  const state = world.state;
+  if (nextToStructure(state, world.rules, a.pos!.cell, t)) {
+    if (action === 'depot') {
+      // One unit per depot: wait beside it while another is docked.
+      dockAtDepot(world, a, t);
+      return;
+    }
+    engineerEnter(world, a, t);
+    return;
+  }
+  if (m.goal >= 0) {
+    if (m.wait >= world.rules.constants.enterRetryLimit) {
+      setMission(a, MISSION.guard, standCell(a));
+      return;
+    }
+    m.wait++;
+  }
+  // The structure's own cell is solid; the path planner takes the nearest reachable cell instead.
+  orderMove(world, a, t.pos!.cell);
+  m.goal = t.pos!.cell;
 }
 
 /**

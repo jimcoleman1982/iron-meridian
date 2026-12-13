@@ -184,7 +184,8 @@ function fixRate(world: World, p: PlayerState, item: ProductionItem, h?: Holding
 
 // ---- Events ----
 
-function fundsAlert(world: World, p: PlayerState): void {
+/** Raises insufficientFunds for the player, at most once per insufficientFundsAlertTicks (production, and card 405's repairs). */
+export function fundsAlert(world: World, p: PlayerState): void {
   const tick = world.state.tick;
   if (p.fundsAlertTick >= 0 && tick - p.fundsAlertTick < world.rules.constants.insufficientFundsAlertTicks) return;
   p.fundsAlertTick = tick;

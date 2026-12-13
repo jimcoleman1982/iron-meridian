@@ -26,7 +26,8 @@
  * distance measure is ours). Shroud (card 501) is not checked yet.
  *
  * A placed structure plays its build-up animation (state building) for
- * `buildupTicks` ticks, then goes idle. Selling (state selling) is card 405.
+ * `buildupTicks` ticks, then goes idle. An idle structure runs its wrench
+ * (card 405, repair.ts); a selling one its reversed build-up (sell.ts).
  * MCV deploy puts a construction yard on the 3 x 3 box whose center is the
  * MCV (top-left at the cell north-west of it) with no adjacency check,
  * and removes the MCV. There is no undeploy.
@@ -44,6 +45,9 @@ import { addActor, getActor } from '../world';
 import { releaseOccupancy } from './damage';
 import { deliverFreeHarvester } from './harvest';
 import { consumeReadyStructure, structureReadyInSlot } from './production';
+import { updateRepair } from './repair';
+import { updateSelling } from './sell';
+import { objectLost } from './victory';
 
 /**
  * Structure states (`StructureState.state`). placing names a finished
@@ -253,7 +257,8 @@ export function createStructure(world: World, def: StructureRules, owner: Player
   const oy = (origin - ox) / w;
   const center = centerOf(def, w, origin);
   // Card 402: active is set by the power pass at the end of the tick; producing by card 403.
-  const structure: StructureState = { origin, state: buildState, progress: 0, active: false, producing: false };
+  // Card 405: the wrench is off, and nobody has captured it.
+  const structure: StructureState = { origin, state: buildState, progress: 0, active: false, producing: false, repairing: false, repairTimer: 0, captured: false };
   const actor = addActor(state, {
     defId: def.id,
     typeIndex: def.index,
@@ -295,6 +300,8 @@ export function structureReady(state: WorldState, player: PlayerId, defId: strin
 /** Takes an actor out of the world at once (an MCV that deployed): occupancy, buckets, list, path queue. */
 function removeNow(world: World, a: Actor): void {
   const state = world.state;
+  // Card 405: it leaves play, so its owner's live object count drops.
+  objectLost(world, a);
   releaseOccupancy(world, a);
   if (inBuckets(a)) bucketRemove(state, a.id, a.pos!.cell);
   const i = state.actors.indexOf(a);
@@ -382,11 +389,21 @@ export function spawnStructure(world: World, defId: string, owner: PlayerId, ori
 
 /**
  * One tick of a structure: the build-up runs out into idle, and a
- * refinery then delivers its free harvester (card 404). Selling is card 405.
+ * refinery then delivers its free harvester (card 404). Card 405: an idle
+ * structure runs its wrench, a selling one its reversed build-up.
  */
 export function updateStructure(world: World, a: Actor): void {
   const s = a.structure;
-  if (!s || s.state !== STRUCTURE_STATE.building) return;
+  if (!s) return;
+  if (s.state === STRUCTURE_STATE.idle) {
+    updateRepair(world, a);
+    return;
+  }
+  if (s.state === STRUCTURE_STATE.selling) {
+    updateSelling(world, a);
+    return;
+  }
+  if (s.state !== STRUCTURE_STATE.building) return;
   s.progress++;
   if (s.progress >= buildupTicks(world.rules)) {
     s.state = STRUCTURE_STATE.idle;
@@ -401,4 +418,26 @@ export function placementCells(state: WorldState, def: Pick<StructureRules, 'foo
   const ox = origin % w;
   const oy = (origin - ox) / w;
   return footprintOf(def).map((f) => (oy + f.dy) * w + ox + f.dx);
+}
+
+/**
+ * Is `cell` next to (or on) one of the structure's solid cells? Card 405:
+ * a unit on the Enter mission acts once it stands on such a cell.
+ */
+export function nextToStructure(state: WorldState, rules: Pick<Rules, 'structureById'>, cell: number, a: Actor): boolean {
+  const def = rules.structureById[a.defId];
+  const origin = a.structure?.origin;
+  if (!def || origin === undefined || cell < 0) return false;
+  const w = state.map.w;
+  const cx = cell % w;
+  const cy = (cell - cx) / w;
+  const ox = origin % w;
+  const oy = (origin - ox) / w;
+  for (const f of footprintOf(def)) {
+    if (f.kind !== 'solid') continue;
+    const dx = ox + f.dx - cx;
+    const dy = oy + f.dy - cy;
+    if (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1) return true;
+  }
+  return false;
 }

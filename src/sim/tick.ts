@@ -19,6 +19,7 @@ import { updateProjectile } from './systems/projectiles';
 import { updatePower } from './systems/power';
 import { updateProduction } from './systems/production';
 import { updateStructure } from './systems/structures';
+import { updateVictory } from './systems/victory';
 import { updateWeapon } from './systems/weapons';
 import type { SimEvent } from './events';
 import type { World } from './world';
@@ -86,8 +87,14 @@ function housesPhase(world: World): void {
   updateStorage(world);
 }
 
-/** Defeat and victory (card 405). */
-function victoryPhase(_world: World): void {}
+/**
+ * Defeat and victory (card 405): this tick's new objects are counted, a
+ * player left with nothing is defeated, and the game ends once the
+ * survivors are all allied.
+ */
+function victoryPhase(world: World): void {
+  updateVictory(world);
+}
 
 /** Advances the world one tick and returns the events it produced (valid until the next call). */
 export function stepWorld(world: World): readonly SimEvent[] {

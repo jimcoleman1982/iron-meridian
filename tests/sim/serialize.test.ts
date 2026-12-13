@@ -194,6 +194,7 @@ describe('hash coverage', () => {
       else if (key === 'actors') s.actors.pop();
       else if (key === 'pathQueue') s.pathQueue.push({ id: 1, tick: s.tick });
       else if (key === 'oreScan') s.oreScan.phase += 1;
+      else if (key === 'victory') s.victory.counted += 1;
       else bump(s as unknown as Record<string, unknown>, key);
       expect(hashWorldState(s), key).not.toBe(baseHash);
     }
@@ -250,7 +251,7 @@ describe('hash coverage', () => {
     }
   }
 
-  it('every hashed actor and component field, on a moving tank and rifleman, in a fight, on a structure and a harvester', () => {
+  it('every hashed actor and component field, on a moving tank and rifleman, in a fight, on a structure, a harvester and a docked unit', () => {
     const s0 = fresh();
     const tank = s0.actors.findIndex((a) => a.pos?.spot === undefined && (a.mobile?.path.length ?? 0) > 0);
     const rifle = s0.actors.findIndex((a) => a.pos?.spot !== undefined && (a.mobile?.path.length ?? 0) > 0);
@@ -292,6 +293,23 @@ describe('hash coverage', () => {
     expect(harv).toBeGreaterThanOrEqual(0);
     const harvText = JSON.stringify(serialize(base404.state, rules));
     coverActors(() => deserialize(JSON.parse(harvText), rules), [harv], covered, wanted);
+    // Card 405: a captured structure with its wrench on, and a damaged tank docked at a service depot.
+    const base405 = replayWorld(golden.map, golden.seed);
+    base405.enqueue({ tick: 0, player: 0, cmd: { t: 'spawn', def: 'service_depot', owner: 0, cell: 13 * w + 18 } });
+    base405.enqueue({ tick: 0, player: 0, cmd: { t: 'spawn', def: 'medium_tank', owner: 0, cell: 16 * w + 19 } });
+    stepWorld(base405);
+    const depotActor = base405.state.actors.find((a) => a.structure !== undefined)!;
+    const tankActor = base405.state.actors.find((a) => a.defId === 'medium_tank')!;
+    depotActor.health!.hp -= 100;
+    depotActor.structure!.repairing = true;
+    depotActor.structure!.repairTimer = 3;
+    depotActor.structure!.captured = true;
+    tankActor.health!.hp -= 100;
+    tankActor.service = { depot: depotActor.id, timer: 2 };
+    const depotIndex = base405.state.actors.indexOf(depotActor);
+    const tankIndex = base405.state.actors.indexOf(tankActor);
+    const svcText = JSON.stringify(serialize(base405.state, rules));
+    coverActors(() => deserialize(JSON.parse(svcText), rules), [depotIndex, tankIndex], covered, wanted);
     expect([...covered].sort()).toEqual([...wanted].sort());
   });
 });

@@ -245,7 +245,17 @@ describe('placing a structure (card 401)', () => {
     expect(plant.structure!.state).toBe(STRUCTURE_STATE.building);
     run(world, 1);
     // Card 402: an idle power plant is always active; producing stays false until card 403.
-    expect(plant.structure).toEqual({ origin: at(world, 5, 2), state: STRUCTURE_STATE.idle, progress: 0, active: true, producing: false });
+    // Card 405: the wrench is off and the plant was never captured.
+    expect(plant.structure).toEqual({
+      origin: at(world, 5, 2),
+      state: STRUCTURE_STATE.idle,
+      progress: 0,
+      active: true,
+      producing: false,
+      repairing: false,
+      repairTimer: 0,
+      captured: false,
+    });
   });
 
   it('a power plant two cells further than touching is refused with an event, and nothing changes', () => {
@@ -298,7 +308,9 @@ describe('MCV deploy (card 401)', () => {
     expect(world.state.vehicleAt[at(world, 4, 6)]).toBe(NO_ACTOR);
     const deployed = events.find((e) => e.kind === 'deployed') as { structure: number } | undefined;
     expect(deployed).toBeDefined();
-    expect(events.map((e) => e.kind)).toEqual(['removed', 'structurePlaced', 'deployed']);
+    // Card 405: player 1 owns nothing, so it is defeated on this tick too; those events are not this test's business.
+    const victory = new Set(['playerDefeated', 'gameOver']);
+    expect(events.map((e) => e.kind).filter((k) => !victory.has(k))).toEqual(['removed', 'structurePlaced', 'deployed']);
     const yard = getActor(world.state, deployed!.structure)!;
     expect(yard.defId).toBe('construction_yard');
     // Top-left at the cell north-west of the MCV.

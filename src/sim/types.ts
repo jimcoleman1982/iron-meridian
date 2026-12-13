@@ -188,7 +188,8 @@ export interface Dying {
  * the def has one) is marked SMUDGE.bib in the smudge layer and stays
  * passable. `state` is a STRUCTURE_STATE code (src/sim/systems/structures.ts):
  * building (the build-up animation, `progress` counting ticks), idle, or
- * selling (card 405, `progress` counting ticks).
+ * selling (card 405: the build-up played backwards over sellTicks,
+ * `progress` counting ticks up from 0, then the sale completes).
  */
 export interface StructureState {
   /** Footprint origin: the top-left cell of the def's footprint (bib row not included). */
@@ -211,6 +212,46 @@ export interface StructureState {
    * `active`. Always present on structures the sim creates.
    */
   producing?: boolean;
+  /**
+   * Card 405: the wrench is on (toggleRepair). Every repairStepTicks the
+   * structure gains repairStepHp and its owner pays one step
+   * (src/sim/systems/repair.ts). Cleared at full HP, when a step cannot be
+   * paid, when the structure starts selling and when it changes hands, so
+   * while it is true the structure is damaged and mending: the renderer
+   * shows the wrench overlay from it. Optional only so older plain-data
+   * callers still type; every structure the sim creates has it.
+   */
+  repairing?: boolean;
+  /** Card 405: ticks into the current repair step, 0 when not repairing. */
+  repairTimer?: number;
+  /** Card 405: taken by an engineer at some point; a later sale lets out half the survivors. */
+  captured?: boolean;
+}
+
+/**
+ * Card 405: a unit parked at a service depot being mended
+ * (src/sim/systems/repair.ts). Present only while it is docked; the Enter
+ * mission carries it there and any new order takes it away.
+ */
+export interface ServiceState {
+  /** The depot it is docked at. */
+  depot: ActorId;
+  /** Ticks into the current repair step. */
+  timer: number;
+}
+
+/**
+ * Card 405: the defeat and victory bookkeeping (src/sim/systems/victory.ts).
+ * The per-player object counts live on the players (`liveObjects`); this
+ * keeps how far the counting has got and the outcome.
+ */
+export interface VictoryState {
+  /** Highest actor id already counted: actors above it are new and are counted in the victory phase. */
+  counted: ActorId;
+  /** The game has ended (gameOver fired); it fires once. */
+  over: boolean;
+  /** The lowest surviving player id of the winning side, -1 while the game runs or when nobody survived. */
+  winner: PlayerId;
 }
 
 /**
@@ -306,6 +347,8 @@ export interface Actor {
   structure?: StructureState;
   /** Present only on harvesters (card 404). */
   harvester?: HarvesterState;
+  /** Card 405: present only while a unit is docked at a service depot. */
+  service?: ServiceState;
 }
 
 /**
@@ -421,6 +464,22 @@ export interface PlayerState {
   options: string[];
   /** Tick of the last insufficientFunds event, -1 for never: the event fires at most once per insufficientFundsAlertTicks. */
   fundsAlertTick: number;
+  // ---- Alliances, defeat and victory (card 405, src/sim/systems/victory.ts). ----
+  /**
+   * The players this one is allied with, ascending, never itself. The table
+   * is symmetric (setAlliance keeps it so); everyone is an enemy by default.
+   */
+  alliedWith: PlayerId[];
+  /**
+   * Live combat-relevant objects the player owns: units and structures,
+   * not walls, mines or passive props (rules flag defeatIgnoredDefs). Kept
+   * up incrementally: new actors are counted in the victory phase, a death,
+   * a sale, a deploy or an engineer consumed takes one off at once, a
+   * capture moves one across.
+   */
+  liveObjects: number;
+  /** The player has lost (playerDefeated fired). Final: a defeated player stays defeated. */
+  defeated: boolean;
 }
 
 /**
@@ -467,6 +526,8 @@ export interface WorldState {
   pathQueue: PathRequest[];
   /** Ore growth and spread scan, and the ore mine timers (card 404). */
   oreScan: OreScanState;
+  /** Card 405: defeat and victory bookkeeping. */
+  victory: VictoryState;
   /**
    * Spatial buckets (card 303, research/04 section 7): for each 8 x 8 cell
    * block, row-major, the ids of the units whose `pos.cell` lies in it, in

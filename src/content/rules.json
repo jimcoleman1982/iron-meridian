@@ -107,10 +107,28 @@
     "explosionRadiusLeptons": {"value": 384, "source": "ra1-code", "note": "1.5 cells"},
     "flyingDamagePercent": {"value": 50, "source": "ra1-code"},
     "arcGravity": {"value": 3, "source": "ra1-rules"},
-    "sellRefundPercent": {"value": 50, "source": "ra1-rules"},
+    "sellRefundPercent": {"value": 50, "source": "ra1-rules", "note": "A human player's sale refunds this percent of the structure's valueForRefund (cost less any bundled unit), whatever its health"},
+    "sellTicks": {
+      "value": 18,
+      "source": "ours",
+      "note": "Card 405: a sale plays the build-up backwards over the same length as our build-up (14 frames at 12 per second, 18 ticks), then the structure goes. The original's BuildupTime is 54 ticks (3.6 s, research/03 section 6c)"
+    },
+    "capturedSurvivorDivisor": {"value": 2, "source": "ra1-code", "note": "A structure that was ever captured lets out this fraction of its survivors when sold"},
     "repairStepHp": {"value": 7, "source": "ra1-rules"},
     "repairStepTicks": {"value": 14, "source": "ra1-rules"},
-    "repairCostPercent": {"value": 20, "source": "ra1-rules"},
+    "repairCostPercent": {"value": 20, "source": "ra1-rules", "note": "A full repair from 0 HP costs this percent of valueForRefund, spread over the steps (src/sim/systems/repair.ts)"},
+    "unitRepairStepHp": {"value": 10, "source": "ra1-rules", "note": "A unit at a service depot gains this many HP per repair step"},
+    "unitRepairCostPercent": {"value": 20, "source": "ra1-rules", "note": "A full depot repair from 0 HP costs this percent of the unit's cost"},
+    "depotRepairStepTicks": {
+      "value": 14,
+      "source": "ours",
+      "note": "Card 405: ticks per depot repair step. The original steps once per depot animation cycle, which research/01 section 2.5 infers is close to the 14 tick repair rate"
+    },
+    "enterRetryLimit": {
+      "value": 3,
+      "source": "ours",
+      "note": "Card 405: a unit on the Enter mission that stops short of its target asks for a new path this many times before it gives up and guards"
+    },
     "engineerCaptureHpPercent": {"value": 25, "source": "ra1-rules"},
     "engineerDamageDivisor": {"value": 3, "source": "ra1-rules", "note": "deals max HP / 3 when above the capture threshold"},
     "maxSightCells": {"value": 10, "source": "ra1-code"},
@@ -206,7 +224,26 @@
     },
     "lowPowerStopsPoweredDefenses": {"value": true, "source": "ra1-code"},
     "lowPowerDisablesRadar": {"value": true, "source": "ra1-code"},
-    "engineerCaptureThreshold": {"value": true, "source": "ra1-code"},
+    "engineerCaptureThreshold": {
+      "value": true,
+      "source": "ra1-code",
+      "note": "Card 405: true is the original, an engineer captures only at or below engineerCaptureHpPercent and otherwise deals max HP / engineerDamageDivisor; false captures at any health"
+    },
+    "aiFullSellRefund": {
+      "value": true,
+      "source": "ra1-code",
+      "note": "Card 405: the original applies the sell refund percent to human players only, so a computer player gets the whole valueForRefund back (research/01 section 2.4)"
+    },
+    "shortGame": {
+      "value": false,
+      "source": "ours",
+      "note": "Card 405: off is the original, a player is defeated with no units and no structures left. On counts structures only (a later lobby option, research/10 section 5)"
+    },
+    "defeatIgnoredDefs": {
+      "value": ["barrel", "barrel_cluster"],
+      "source": "ours",
+      "note": "Card 405: passive props that never keep a player alive. Walls (overlays) and mines are left out by their def, not by this list (research/10 section 5)"
+    },
     "westFixedWingAndAirfieldPowers": {"value": false, "source": "ra1-rules"},
     "transportHeliBuildable": {
       "value": true,
@@ -262,7 +299,7 @@
     "hunt": {"scanTicks": 14, "retaliate": false, "scatter": true, "source": "ra1-rules", "note": "Seeks the best target anywhere it can reach and chases it"},
     "move": {"scanTicks": 14, "retaliate": true, "scatter": true, "source": "ra1-rules", "note": "Drives to its goal without scanning; guard on arrival"},
     "attack": {"scanTicks": 14, "retaliate": true, "scatter": true, "source": "ra1-rules", "note": "Chases its target until it is dead or lost, or fires on a cell"},
-    "enter": {"scanTicks": 14, "retaliate": false, "scatter": true, "source": "ra1-rules", "note": "Stub until cards 902 and 1001: walks to the target, then guards"},
+    "enter": {"scanTicks": 14, "retaliate": false, "scatter": true, "source": "ra1-rules", "note": "Card 405: walks next to a structure, then acts: an engineer captures, damages or mends it, a vehicle docks at a service depot. Other entries are stubs until cards 902 and 1001 (walks to the target, then guards)"},
     "unload": {"scanTicks": 14, "retaliate": false, "scatter": false, "source": "ra1-rules", "note": "Stub until card 902: guards at once"},
     "harvest": {"scanTicks": 14, "retaliate": false, "scatter": false, "source": "ra1-rules", "note": "Card 404: seek ore, scoop, return to a refinery, dump, repeat (src/sim/systems/harvest.ts). Never answers fire or scatters by itself"},
     "sticky": {"scanTicks": 14, "retaliate": true, "scatter": false, "source": "ra1-rules", "note": "Never moves; fires at what is in weapon range"}

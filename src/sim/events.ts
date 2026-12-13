@@ -123,8 +123,37 @@ export type SimEvent =
   | (At & { kind: 'lowPower'; player: PlayerId })
   /** The player has been fully powered again for powerRestoredDelayTicks after a lowPower (card 402). */
   | (At & { kind: 'powerRestored'; player: PlayerId })
-  /** Production waits for money (card 403): a step or a start could not be paid. At most once per insufficientFundsAlertTicks per player. */
-  | (At & { kind: 'insufficientFunds'; player: PlayerId });
+  /**
+   * Money ran short (card 403): a production step or start, a structure
+   * repair step or a depot repair step (card 405) could not be paid. At
+   * most once per insufficientFundsAlertTicks per player.
+   */
+  | (At & { kind: 'insufficientFunds'; player: PlayerId })
+  /**
+   * A structure finished selling (card 405) and left the world: `refund`
+   * went into credits, `ore` is stored ore that no longer fit the shrunken
+   * storage and was moved into credits too. `removed` follows at the end of
+   * the tick, then any survivors walk out.
+   */
+  | (At & { kind: 'structureSold'; id: ActorId; owner: PlayerId; defId: string; refund: number; ore: number })
+  /** A structure's wrench went on or off (card 405). `reason`: player (toggleRepair), done (full HP), funds, sold or captured. */
+  | (At & { kind: 'repairChanged'; id: ActorId; owner: PlayerId; on: boolean; reason: string })
+  /** A unit at a service depot reached full HP and was released (card 405). */
+  | (At & { kind: 'unitRepaired'; id: ActorId; owner: PlayerId; depot: ActorId })
+  /** An engineer captured a structure (card 405): ownership moved from `from` to `to`, hit points kept. */
+  | (At & { kind: 'structureCaptured'; id: ActorId; defId: string; from: PlayerId; to: PlayerId; engineer: ActorId })
+  /** An engineer entered a structure above the capture threshold (card 405) and took `amount` HP off it (never the last one). */
+  | (At & { kind: 'structureDamagedByEngineer'; id: ActorId; owner: PlayerId; engineer: ActorId; by: PlayerId; amount: number })
+  /** An engineer entered an own or allied damaged structure and mended it to full (card 405). */
+  | (At & { kind: 'structureRenovated'; id: ActorId; owner: PlayerId; engineer: ActorId })
+  /** A player has no live combat-relevant objects left (card 405) and is out. Its remaining props stay. */
+  | (At & { kind: 'playerDefeated'; player: PlayerId })
+  /**
+   * The game is over (card 405): every surviving player is allied with every
+   * other. `winners` lists them ascending; `winner` is the first, -1 when
+   * nobody survived. Fires once.
+   */
+  | (At & { kind: 'gameOver'; winner: PlayerId; winners: PlayerId[] });
 
 export type SimEventKind = SimEvent['kind'];
 export type SimEventOf<K extends SimEventKind> = Extract<SimEvent, { kind: K }>;
@@ -166,6 +195,14 @@ export const SIM_EVENT_KINDS = [
   'lowPower',
   'powerRestored',
   'insufficientFunds',
+  'structureSold',
+  'repairChanged',
+  'unitRepaired',
+  'structureCaptured',
+  'structureDamagedByEngineer',
+  'structureRenovated',
+  'playerDefeated',
+  'gameOver',
 ] as const satisfies readonly SimEventKind[];
 
 type Listener = (e: SimEvent) => void;

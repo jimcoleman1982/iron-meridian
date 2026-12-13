@@ -46,6 +46,7 @@ import { areaDamage, removeDeadActors } from './damage';
 import { assignAttack } from './missions';
 import { canSpawnAt, spawnUnit } from './spawn';
 import { isAlly } from './targeting';
+import { objectLost } from './victory';
 
 /** Death kinds, by code (the index). Stored in `Dying.kind`. */
 export const DEATH_NAMES = [
@@ -250,6 +251,8 @@ export function killActor(world: World, a: Actor, attackerId: ActorId, warheadId
   if (a.dead) return;
   const state = world.state;
   const rules = world.rules;
+  // Card 405: the owner's live object count drops at the moment of death.
+  objectLost(world, a);
   a.dead = true;
   if (a.health) a.health.hp = 0;
   stopDead(world, a);
@@ -268,6 +271,22 @@ export function killActor(world: World, a: Actor, attackerId: ActorId, warheadId
   const structure = rules.structureById[a.defId];
   world.events.push({ kind: 'structureLost', tick, owner: a.owner, id: a.id, defId: a.defId });
   if (structure) dying.crew = structureDeath(world, a, structure);
+}
+
+/**
+ * Takes an actor out of play without a death (card 405): a sold structure
+ * or an engineer that went into a building. It is marked dead at once (so
+ * every system ignores it and its owner's count drops) with a dying period
+ * of 0 ticks, so updateDeaths removes it at the end of this tick, emits
+ * `removed` and lets `crew` (survivor hit points) out on its cells, as for
+ * a death. No destroyed or loss event, no explosion, no crater.
+ */
+export function retireActor(world: World, a: Actor, crew: number[] = []): void {
+  if (a.dead) return;
+  objectLost(world, a);
+  a.dead = true;
+  stopDead(world, a);
+  a.dying = { kind: DEATH.instant, age: 0, ticks: 0, killer: NO_ACTOR, crew };
 }
 
 /** Neighbor offsets tried after a vehicle's own cell, clockwise from north. */

@@ -12,11 +12,14 @@ import type { Actor } from '../types';
 import type { World } from '../world';
 import { DAMAGE_OVERRIDES, MISSION } from '../rules/schema';
 import { getActor } from '../world';
+import { enterAction } from './capture';
 import { applyDamage } from './damage';
 import { harvestCommand } from './harvest';
 import { cancelBuildCommand, holdBuildCommand, queueBuildCommand, setPrimaryCommand } from './production';
 import { assignAttack, scatterUnit, setMission, standUp } from './missions';
 import { haltMove, isInfantry, orderMove } from './movement';
+import { toggleRepairCommand } from './repair';
+import { sellCommand } from './sell';
 import { spawnUnit } from './spawn';
 import { deployCommand, placeStructureCommand, spawnStructure } from './structures';
 
@@ -192,6 +195,24 @@ function scatter(world: World, player: number, cmd: Extract<Command, { t: 'scatt
   }
 }
 
+/**
+ * Enter (card 405): every listed own unit with something to do at the
+ * target (enterAction) stops what it was doing and goes on the Enter
+ * mission against it. The others ignore the order.
+ */
+function enter(world: World, player: number, cmd: Extract<Command, { t: 'enter' }>): void {
+  if (!Number.isInteger(cmd.target)) return;
+  const t = getActor(world.state, cmd.target);
+  if (!t || t.dead) return;
+  for (const a of ownUnits(world, player, cmd.ids)) {
+    if (enterAction(world, a, t) === 'none') continue;
+    standUp(a);
+    haltMove(a);
+    setMission(a, MISSION.enter);
+    a.mission!.target = t.id;
+  }
+}
+
 const isOverride = (v: unknown): v is (typeof DAMAGE_OVERRIDES)[number] => (DAMAGE_OVERRIDES as readonly unknown[]).includes(v);
 
 /** The debug damage command: refused unless the rules allow debug commands. */
@@ -253,6 +274,15 @@ export function executeCommand(world: World, sc: ScheduledCommand): void {
       break;
     case 'harvest':
       harvestCommand(world, sc.player, cmd);
+      break;
+    case 'sellStructure':
+      sellCommand(world, sc.player, cmd);
+      break;
+    case 'toggleRepair':
+      toggleRepairCommand(world, sc.player, cmd);
+      break;
+    case 'enter':
+      enter(world, sc.player, cmd);
       break;
   }
 }

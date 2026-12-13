@@ -35,7 +35,9 @@
  * saved that way; PLAYER_HASH_COVERAGE and PRODUCTION_ITEM_HASH_COVERAGE in
  * hash.ts list it. Card 404's money pools and storage live on the players,
  * the harvester state on its actor component, and the ore scan in its own
- * field (oreScan).
+ * field (oreScan). Card 405's alliances, object counts and defeat flags
+ * live on the players, the wrench and depot service on actor components,
+ * and the victory bookkeeping in its own field (victory).
  */
 import { createRng } from '../core/rng';
 import { INFANTRY_SPOTS, rebuildDerivedLayers } from './map/cells';
@@ -44,7 +46,7 @@ import type { GameMap } from './map/types';
 import { createZones } from './map/zones';
 import { createBuckets, rebuildBuckets } from './spatial';
 import type { Rules } from './rules/load';
-import type { Actor, OreScanState, PathRequest, PlayerState, WorldState } from './types';
+import type { Actor, OreScanState, PathRequest, PlayerState, VictoryState, WorldState } from './types';
 import type { ScheduledCommand } from './commands';
 
 export const SAVE_FORMAT = 'iron-meridian-save';
@@ -99,6 +101,8 @@ export interface SavedState {
   pathQueue: Plain;
   /** Card 404: the ore scan and ore mine timers. */
   oreScan: Plain;
+  /** Card 405: the defeat and victory bookkeeping. */
+  victory: Plain;
   players: Plain;
   actors: Plain;
   nextId: number;
@@ -148,6 +152,8 @@ const STATE_FIELDS: { readonly [K in keyof WorldState]-?: Placement } = {
   pathQueue: 'saved',
   // Card 404.
   oreScan: 'saved',
+  // Card 405.
+  victory: 'saved',
   // Card 303: follows from the actors' cells; rebuilt on load.
   buckets: 'rebuilt',
   players: 'saved',
@@ -317,6 +323,7 @@ export function serialize(state: WorldState, rules: Pick<Rules, 'hash'>): SaveBl
     smudgeLevel: packArray(state.smudgeLevel),
     pathQueue: copyPlain(state.pathQueue, 'pathQueue'),
     oreScan: copyPlain(state.oreScan, 'oreScan'),
+    victory: copyPlain(state.victory, 'victory'),
     players: copyPlain(state.players, 'players'),
     actors: copyPlain(state.actors, 'actors'),
     nextId: state.nextId,
@@ -426,6 +433,8 @@ export function deserialize(blob: unknown, rules: Rules): WorldState {
     'the ore scan is bad',
   );
   need(Array.isArray(pending) && Array.isArray(pathQueue) && Array.isArray(players), 'pending, pathQueue or players is not a list');
+  const victory = clonePlain<VictoryState>(s.victory, 'victory');
+  need(!!victory && isInt(victory.counted) && typeof victory.over === 'boolean' && isInt(victory.winner), 'the victory state is bad');
   const state: WorldState = {
     version: 1,
     tick: s.tick,
@@ -442,6 +451,7 @@ export function deserialize(blob: unknown, rules: Rules): WorldState {
     zonesDirty: false,
     pathQueue,
     oreScan,
+    victory,
     buckets: createBuckets(map.w, map.h),
     players,
     actors,

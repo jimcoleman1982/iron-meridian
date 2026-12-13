@@ -31,7 +31,9 @@ import type {
   Position,
   ProductionItem,
   Projectile,
+  ServiceState,
   StructureState,
+  VictoryState,
   Weapon,
   WorldState,
 } from './types';
@@ -70,6 +72,8 @@ export const STATE_HASH_COVERAGE: { readonly [K in keyof WorldState]-?: HashCove
   pathQueue: 'hashed',
   // Card 404: the ore scan's progress, its candidate lists and the ore mine timers (ORE_SCAN_HASH_COVERAGE).
   oreScan: 'hashed',
+  // Card 405: how far the object counting has got, and the outcome (VICTORY_HASH_COVERAGE).
+  victory: 'hashed',
   // Card 303: the spatial buckets follow from the actors' cells (rebuilt on load).
   buckets: 'derived',
   players: 'hashed',
@@ -152,6 +156,18 @@ export const PLAYER_HASH_COVERAGE: { readonly [K in keyof PlayerState]-?: HashCo
   options: 'derived',
   // The insufficientFunds rate limit: only decides an event, hashed anyway since it is history.
   fundsAlertTick: 'hashed',
+  // Card 405: the alliance table decides targeting and victory; the live object count is kept
+  // incrementally (hashed so a bookkeeping slip shows as a desync); defeat is final history.
+  alliedWith: 'hashed',
+  liveObjects: 'hashed',
+  defeated: 'hashed',
+};
+
+/** Every VictoryState field (card 405), all mixed in by hashWorld. */
+export const VICTORY_HASH_COVERAGE: { readonly [K in keyof VictoryState]-?: HashCoverage } = {
+  counted: 'hashed',
+  over: 'hashed',
+  winner: 'hashed',
 };
 
 /** Every ProductionItem field (card 403). Adding one fails the typecheck here until it is listed. */
@@ -197,6 +213,7 @@ export const ACTOR_HASH_COVERAGE: {
   readonly dying: { readonly [K in keyof Dying]-?: HashCoverage };
   readonly structure: { readonly [K in keyof StructureState]-?: HashCoverage };
   readonly harvester: { readonly [K in keyof HarvesterState]-?: HashCoverage };
+  readonly service: { readonly [K in keyof ServiceState]-?: HashCoverage };
 } = {
   // Card 401: the def is hashed by its id string (defKey), since typeIndex is an index into one of
   // three lists (units, structures, projectiles) and so does not name a def alone.
@@ -223,6 +240,8 @@ export const ACTOR_HASH_COVERAGE: {
     structure: 'component',
     // Card 404.
     harvester: 'component',
+    // Card 405.
+    service: 'component',
   },
   pos: { x: 'hashed', y: 'hashed', cell: 'hashed', spot: 'hashed', height: 'hashed' },
   health: { hp: 'hashed', max: 'hashed' },
@@ -262,9 +281,21 @@ export const ACTOR_HASH_COVERAGE: {
   dying: { kind: 'hashed', age: 'hashed', ticks: 'hashed', killer: 'hashed', crew: 'hashed' },
   // Card 401: footprint origin, build state and animation progress. Card 402: active is set each tick
   // from the owner's power and producing (derived); producing is card 403's factory flag (hashed).
-  structure: { origin: 'hashed', state: 'hashed', progress: 'hashed', active: 'derived', producing: 'hashed' },
+  // Card 405: the wrench, its step timer and the captured mark.
+  structure: {
+    origin: 'hashed',
+    state: 'hashed',
+    progress: 'hashed',
+    active: 'derived',
+    producing: 'hashed',
+    repairing: 'hashed',
+    repairTimer: 'hashed',
+    captured: 'hashed',
+  },
   // Card 404: the harvester's state, load, timer, field, target cell and refinery.
   harvester: { state: 'hashed', cargo: 'hashed', gems: 'hashed', timer: 'hashed', field: 'hashed', target: 'hashed', refinery: 'hashed' },
+  // Card 405: the depot a unit is docked at and its repair step timer.
+  service: { depot: 'hashed', timer: 'hashed' },
 };
 
 /** Actor fields mixed into the hash, in this order. */
@@ -314,8 +345,11 @@ export const DYING_HASH_FIELDS = ['kind', 'age', 'ticks', 'killer'] as const sat
 /** Harvester fields (card 404), mixed in when present. */
 export const HARVESTER_HASH_FIELDS = ['state', 'cargo', 'gems', 'timer', 'field', 'target', 'refinery'] as const satisfies readonly (keyof HarvesterState)[];
 
-/** Structure fields (card 401, producing from card 402 as 0 or 1), mixed in when present. */
-export const STRUCTURE_HASH_FIELDS = ['origin', 'state', 'progress', 'producing'] as const satisfies readonly (keyof StructureState)[];
+/** Structure fields (card 401, producing from card 402, repairing and captured from card 405 as 0 or 1), mixed in when present. */
+export const STRUCTURE_HASH_FIELDS = ['origin', 'state', 'progress', 'producing', 'repairing', 'repairTimer', 'captured'] as const satisfies readonly (keyof StructureState)[];
+
+/** Service fields (card 405), mixed in when present. */
+export const SERVICE_HASH_FIELDS = ['depot', 'timer'] as const satisfies readonly (keyof ServiceState)[];
 
 const defKeys = new Map<string, number>();
 
@@ -351,6 +385,8 @@ export type HashableActor = Readonly<Record<HashedActorField, number>> & {
   readonly structure?: Readonly<Record<(typeof STRUCTURE_HASH_FIELDS)[number], number>>;
   /** Card 404: the harvester component. */
   readonly harvester?: Readonly<Record<(typeof HARVESTER_HASH_FIELDS)[number], number>>;
+  /** Card 405: the depot service component. */
+  readonly service?: Readonly<Record<(typeof SERVICE_HASH_FIELDS)[number], number>>;
 };
 
 function hashPart<F extends string>(h: Fnv, fields: readonly F[], part: Readonly<Record<F, number>> | undefined): Fnv {
@@ -384,6 +420,10 @@ export interface HashablePlayer {
   readonly fundsAlertTick?: number;
   readonly primaryFactory?: readonly number[];
   readonly production?: readonly { readonly items: readonly Readonly<ProductionItem>[] }[];
+  /** Card 405: allied players (absent empty), live object count (absent 0), defeated (absent false). */
+  readonly alliedWith?: readonly number[];
+  readonly liveObjects?: number;
+  readonly defeated?: boolean;
 }
 
 export interface HashableWorld {
@@ -410,6 +450,8 @@ export interface HashableWorld {
   readonly bridges?: readonly number[];
   /** Card 404: the ore scan and the ore mine timers. */
   readonly oreScan?: Readonly<OreScanState>;
+  /** Card 405: the object counting watermark and the outcome. */
+  readonly victory?: Readonly<VictoryState>;
 }
 
 function assertAscending(kind: string, ids: readonly { id: number }[]): void {
@@ -461,6 +503,11 @@ export function hashWorld(w: HashableWorld): number {
         h = fnvBool(h, item.waiting);
       }
     }
+    const allied = p.alliedWith ?? [];
+    h = fnvInt(h, allied.length);
+    for (const id of allied) h = fnvInt(h, id);
+    h = fnvInt(h, p.liveObjects ?? 0);
+    h = fnvBool(h, p.defeated === true);
   }
 
   h = fnvInt(h, w.actors.length);
@@ -483,6 +530,7 @@ export function hashWorld(w: HashableWorld): number {
     }
     h = hashPart(h, STRUCTURE_HASH_FIELDS, a.structure);
     h = hashPart(h, HARVESTER_HASH_FIELDS, a.harvester);
+    h = hashPart(h, SERVICE_HASH_FIELDS, a.service);
   }
 
   h = fnvInt(h, w.ore.length);
@@ -518,6 +566,14 @@ export function hashWorld(w: HashableWorld): number {
     }
   }
 
+  const victory = w.victory;
+  h = fnvBool(h, victory !== undefined);
+  if (victory) {
+    h = fnvBigInt(h, victory.counted);
+    h = fnvBool(h, victory.over);
+    h = fnvInt(h, victory.winner);
+  }
+
   return h;
 }
 
@@ -545,9 +601,20 @@ export function hashableActor(a: Actor): HashableActor {
     ...(a.infantry ? { infantry: { fear: a.infantry.fear, prone: a.infantry.prone ? 1 : 0 } } : {}),
     ...(a.dying ? { dying: a.dying, crew: a.dying.crew } : {}),
     ...(a.structure
-      ? { structure: { origin: a.structure.origin, state: a.structure.state, progress: a.structure.progress, producing: a.structure.producing ? 1 : 0 } }
+      ? {
+          structure: {
+            origin: a.structure.origin,
+            state: a.structure.state,
+            progress: a.structure.progress,
+            producing: a.structure.producing ? 1 : 0,
+            repairing: a.structure.repairing ? 1 : 0,
+            repairTimer: a.structure.repairTimer ?? 0,
+            captured: a.structure.captured ? 1 : 0,
+          },
+        }
       : {}),
     ...(a.harvester ? { harvester: a.harvester } : {}),
+    ...(a.service ? { service: a.service } : {}),
     ...(m
       ? {
           move: {
@@ -575,7 +642,7 @@ export function hashableActor(a: Actor): HashableActor {
  * Hash of a live world state: tick, RNG, players and actors in id order,
  * the ore layer, every other per-cell layer that is state (map land and its
  * sources, overlays, smudges, the three occupancy layers), the path queue,
- * the next id, the bridges and the ore scan. Equal states give equal hashes on every
+ * the next id, the bridges, the ore scan and the victory bookkeeping. Equal states give equal hashes on every
  * machine. Zones, crusher flags and the speed table are not hashed: they
  * follow from the land and the rules. See STATE_HASH_COVERAGE.
  */
@@ -606,5 +673,6 @@ export function hashWorldState(state: WorldState): number {
     nextId: state.nextId,
     bridges: map.bridges.map((b) => b.hp),
     oreScan: state.oreScan,
+    victory: state.victory,
   });
 }

@@ -491,6 +491,11 @@ const IntListSettingSchema = v.strictObject({
   source: SourceSchema,
   note: v.optional(Text),
 });
+const IdListSettingSchema = v.strictObject({
+  value: v.array(IdSchema),
+  source: SourceSchema,
+  note: v.optional(Text),
+});
 const DifficultyListSchema = v.strictObject({
   value: v.array(v.picklist(DIFFICULTIES)),
   source: SourceSchema,
@@ -567,9 +572,15 @@ export const RulesSchema = v.strictObject({
     flyingDamagePercent: ConstantSchema,
     arcGravity: ConstantSchema,
     sellRefundPercent: ConstantSchema,
+    sellTicks: ConstantSchema,
+    capturedSurvivorDivisor: ConstantSchema,
     repairStepHp: ConstantSchema,
     repairStepTicks: ConstantSchema,
     repairCostPercent: ConstantSchema,
+    unitRepairStepHp: ConstantSchema,
+    unitRepairCostPercent: ConstantSchema,
+    depotRepairStepTicks: ConstantSchema,
+    enterRetryLimit: ConstantSchema,
     engineerCaptureHpPercent: ConstantSchema,
     engineerDamageDivisor: ConstantSchema,
     maxSightCells: ConstantSchema,
@@ -643,6 +654,12 @@ export const RulesSchema = v.strictObject({
     lowPowerStopsPoweredDefenses: FlagSchema,
     lowPowerDisablesRadar: FlagSchema,
     engineerCaptureThreshold: FlagSchema,
+    /** A computer player's sale refunds the whole valueForRefund (card 405). True is the original. */
+    aiFullSellRefund: FlagSchema,
+    /** Defeat counts structures only (card 405). False is the original. */
+    shortGame: FlagSchema,
+    /** Structure ids that never count toward keeping a player alive: passive props (card 405). */
+    defeatIgnoredDefs: IdListSettingSchema,
     westFixedWingAndAirfieldPowers: FlagSchema,
     transportHeliBuildable: FlagSchema,
     aircraftRevealShroud: FlagSchema,

@@ -11,6 +11,7 @@ import { createBuckets } from './spatial';
 import { newOreScan } from './systems/ore';
 import { emptyPrimaries, emptyProduction } from './systems/production';
 import { techLevelForSetting } from './systems/techTree';
+import { alliancesFromTeams, newVictory } from './systems/victory';
 import type { GameMap } from './map/types';
 import type { Rules } from './rules/load';
 import { compareScheduled, type CommandInput, type ScheduledCommand } from './commands';
@@ -41,6 +42,8 @@ export interface PlayerSetup {
   techSetting?: number;
   /** Computer-controlled (card 303); default false, a human player. */
   ai?: boolean;
+  /** Card 405: players with the same team number start allied; no team (the default) means everyone else is an enemy. */
+  team?: number;
 }
 
 export interface WorldSetup {
@@ -53,6 +56,7 @@ export interface WorldSetup {
 
 export function createWorldState(setup: WorldSetup): WorldState {
   const { map } = setup;
+  const alliances = alliancesFromTeams(setup.players.map((p) => p.team));
   const players: PlayerState[] = setup.players.map((p, id) => ({
     id,
     faction: p.faction,
@@ -82,6 +86,10 @@ export function createWorldState(setup: WorldSetup): WorldState {
     primaryFactory: emptyPrimaries(),
     options: [],
     fundsAlertTick: -1,
+    // Card 405: the alliance table, and nothing owned yet (the victory phase counts new objects).
+    alliedWith: alliances[id] ?? [],
+    liveObjects: 0,
+    defeated: false,
   }));
   const state: WorldState = {
     version: 1,
@@ -92,6 +100,7 @@ export function createWorldState(setup: WorldSetup): WorldState {
     zonesDirty: false,
     pathQueue: [],
     oreScan: newOreScan(map, setup.rules),
+    victory: newVictory(),
     buckets: createBuckets(map.w, map.h),
     players,
     actors: [],

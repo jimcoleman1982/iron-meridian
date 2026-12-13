@@ -250,7 +250,8 @@ export function updateWeapon(world: World, a: Actor): void {
   }
   const turretRate = def.turnRate + k.turretRotBonus;
   const order = a.mission;
-  if (!order || (order.target === NO_ACTOR && order.cell < 0)) {
+  // Card 405: an Enter mission's target is a building to walk into, never something to shoot.
+  if (!order || order.kind === MISSION.enter || (order.target === NO_ACTOR && order.cell < 0)) {
     // No target: the turret swings back to the body facing.
     if (a.turretFacing !== undefined) a.turretFacing = turnToward(a.turretFacing, a.facing ?? 0, turretRate);
     return;
