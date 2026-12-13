@@ -21,6 +21,7 @@
     "check:names": "tsx tools/check-banned-names.ts",
     "gen:trig": "tsx tools/gen-trig-tables.ts",
     "maps": "tsx tools/compile-map.ts",
+    "maps:preview": "tsx tools/map-preview.ts",
     "atlas": "tsx assets/palette/generate.ts && tsx tools/pack.ts && tsx tools/contact-sheet.ts && tsx tools/tiles.ts && tsx tools/cameos.ts",
     "preview:art": "tsx tools/contact-sheet.ts",
     "maps:manifest": "tsx tools/map-manifest.ts",

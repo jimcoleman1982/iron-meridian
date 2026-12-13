@@ -19,7 +19,7 @@
  *   # bounds: 1 1 62 62            x y w h of the playable area, default the whole grid
  *   # rules: oreGrows=1 oreSpreads=1 shroudRegrows=0 naval=0
  *   # seed: 1337                   art variant seed
- *   # symmetry: none               none | mirror-x | mirror-y | point
+ *   # symmetry: none               none | mirror-x | mirror-y | point | mirror-xy
  *
  *   [terrain]       rows of terrain characters (legend below)
  *   [resources]     optional rows: . none, o ore auto, O ore full, * gems auto, G gems full
@@ -42,9 +42,12 @@
  * mirror-y: write the top ceil(h/2) rows, y mirrors to h-1-y.
  * point:    write the top ceil(h/2) full rows, (x, y) maps to (w-1-x, h-1-y);
  *           with an odd height the right half of the middle row is generated.
+ * mirror-xy: write the top-left ceil(w/2) x ceil(h/2) quarter; it is mirrored
+ *           across x, across y and across both (for four-player maps).
  * Objects, starts, named bridges and ai hints must sit in the authored part
- * and are mirrored too. Each mirrored start takes slot (slot + number of
- * authored starts). Waypoints are not mirrored.
+ * and are mirrored too. The k-th mirror image of a start takes slot
+ * (slot + k x number of authored starts), k counted 1, 2, 3 in the order
+ * x, y, both. Waypoints are not mirrored.
  */
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -89,7 +92,7 @@ export const RESOURCE_LEGEND = {
   G: { type: 'gems', stage: 2 },
 } as const;
 
-const SYMMETRIES = ['none', 'mirror-x', 'mirror-y', 'point'] as const;
+const SYMMETRIES = ['none', 'mirror-x', 'mirror-y', 'point', 'mirror-xy'] as const;
 type Symmetry = (typeof SYMMETRIES)[number];
 const HEADER_KEYS = ['name', 'id', 'author', 'description', 'theater', 'players', 'size', 'bounds', 'rules', 'seed', 'symmetry'];
 const SECTIONS = ['terrain', 'resources', 'objects', 'bridges', 'starts', 'waypoints', 'ai', 'legend'];
@@ -207,6 +210,8 @@ interface Start {
 
 interface NamedBridge {
   id: string;
+  /** The authored name this bridge (or its mirror image) came from. */
+  base: string;
   x: number;
   y: number;
   hp: number;
@@ -290,25 +295,31 @@ export function buildMapJson(parsed: ParsedMapText, fallbackId: string): MapJson
 
   const halfW = (w + 1) >> 1;
   const halfH = (h + 1) >> 1;
-  const authorW = symmetry === 'mirror-x' ? halfW : w;
+  const authorW = symmetry === 'mirror-x' || symmetry === 'mirror-xy' ? halfW : w;
   const authorH = symmetry === 'none' || symmetry === 'mirror-x' ? h : halfH;
   /** True for cells the author wrote; the rest are generated. */
   const authored = (x: number, y: number): boolean => {
     if (symmetry === 'none') return true;
     if (symmetry === 'mirror-x') return x < halfW;
     if (symmetry === 'mirror-y') return y < halfH;
+    if (symmetry === 'mirror-xy') return x < halfW && y < halfH;
     if (y < (h >> 1)) return true;
     return (h & 1) === 1 && y === h >> 1 && x < halfW;
   };
-  const mirrorCell = (x: number, y: number): [number, number] => {
-    if (symmetry === 'mirror-x') return [w - 1 - x, y];
-    if (symmetry === 'mirror-y') return [x, h - 1 - y];
-    return [w - 1 - x, h - 1 - y];
-  };
+  type Mirror = (x: number, y: number) => [number, number];
+  const flipX: Mirror = (x, y) => [w - 1 - x, y];
+  const flipY: Mirror = (x, y) => [x, h - 1 - y];
+  const flipXY: Mirror = (x, y) => [w - 1 - x, h - 1 - y];
+  /** The mirror images the symmetry makes of an authored cell, in slot order. */
+  const mirrors: Mirror[] =
+    symmetry === 'mirror-x' ? [flipX] : symmetry === 'mirror-y' ? [flipY] : symmetry === 'point' ? [flipXY] : symmetry === 'mirror-xy' ? [flipX, flipY, flipXY] : [];
+  /** Name suffix for each mirror image of a named bridge. */
+  const bridgeSuffix = symmetry === 'mirror-xy' ? ['_x', '_y', '_xy'] : ['_mirror'];
   /** Mirrors a footprint and returns its new top-left anchor. */
-  const mirrorRect = (x: number, y: number, rw: number, rh: number): [number, number] => {
-    const [mx, my] = mirrorCell(x + rw - 1, y + rh - 1);
-    return [symmetry === 'mirror-y' ? x : mx, symmetry === 'mirror-x' ? y : my];
+  const mirrorRect = (m: Mirror, x: number, y: number, rw: number, rh: number): [number, number] => {
+    const [ax, ay] = m(x, y);
+    const [bx, by] = m(x + rw - 1, y + rh - 1);
+    return [Math.min(ax, bx), Math.min(ay, by)];
   };
 
   const checkGrid = (section: string, lines: Line[], allowed: (ch: string) => boolean) => {
@@ -446,7 +457,7 @@ export function buildMapJson(parsed: ParsedMapText, fallbackId: string): MapJson
       continue;
     }
     idOk(l, id);
-    const b: NamedBridge = { id, x: nums[0]!, y: nums[1]!, hp: DEFAULT_BRIDGE_HP, repairable: true, line: l.line };
+    const b: NamedBridge = { id, base: id, x: nums[0]!, y: nums[1]!, hp: DEFAULT_BRIDGE_HP, repairable: true, line: l.line };
     for (const opt of opts) {
       const hp = /^hp=(\d+)$/.exec(opt);
       const rep = /^repairable=(0|1)$/.exec(opt);
@@ -495,47 +506,57 @@ export function buildMapJson(parsed: ParsedMapText, fallbackId: string): MapJson
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         if (authored(x, y)) continue;
-        const [sx, sy] = mirrorCell(x, y);
+        // Every mirror is its own inverse, so the source is the image that lands in the authored part.
+        const m = mirrors.find((f) => authored(...f(x, y)))!;
+        const [sx, sy] = m(x, y);
         terr[y * w + x] = terr[sy * w + sx]!;
         res[y * w + x] = res[sy * w + sx]!;
       }
     }
-    for (const o of [...objects]) {
-      const j = o.json;
-      let copy: MapObjectJson;
-      if (j.kind === 'wall') {
-        const cells = j.cells.map(([x, y]) => mirrorCell(x, y));
-        if (cells.every(([x, y], i) => x === j.cells[i]![0] && y === j.cells[i]![1])) continue;
-        copy = { ...j, cells };
-      } else {
-        const ow = j.kind === 'oreMine' ? 1 : (j.w ?? 1);
-        const oh = j.kind === 'oreMine' ? 1 : (j.h ?? 1);
-        const [mx, my] = mirrorRect(j.x, j.y, ow, oh);
-        if (mx === j.x && my === j.y) continue;
-        copy = { ...j, x: mx, y: my };
+    const authoredObjects = [...objects];
+    const authoredStarts = [...starts];
+    const authoredBridges = [...named];
+    const authoredExpansions = [...expansions];
+    const authoredChokepoints = [...chokepoints];
+    mirrors.forEach((m, mi) => {
+      const k = mi + 1;
+      for (const o of authoredObjects) {
+        const j = o.json;
+        let copy: MapObjectJson;
+        if (j.kind === 'wall') {
+          const cells = j.cells.map(([x, y]) => m(x, y));
+          if (cells.every(([x, y], i) => x === j.cells[i]![0] && y === j.cells[i]![1])) continue;
+          copy = { ...j, cells };
+        } else {
+          const ow = j.kind === 'oreMine' ? 1 : (j.w ?? 1);
+          const oh = j.kind === 'oreMine' ? 1 : (j.h ?? 1);
+          const [mx, my] = mirrorRect(m, j.x, j.y, ow, oh);
+          if (mx === j.x && my === j.y) continue;
+          copy = { ...j, x: mx, y: my };
+        }
+        objects.push({ json: copy, line: o.line });
       }
-      objects.push({ json: copy, line: o.line });
-    }
-    const authoredStarts = starts.length;
-    for (const s of [...starts]) {
-      const [mx, my] = mirrorCell(s.x, s.y);
-      if (mx === s.x && my === s.y) continue;
-      if (s.slot + authoredStarts > 7) errors.push(`line ${s.line}: mirrored start would be player ${s.slot + authoredStarts + 1}, over 8`);
-      starts.push({ slot: s.slot + authoredStarts, x: mx, y: my, line: s.line });
-    }
-    for (const b of [...named]) {
-      const [mx, my] = mirrorCell(b.x, b.y);
-      if (mx !== b.x || my !== b.y) named.push({ ...b, id: `${b.id}_mirror`, x: mx, y: my });
-    }
-    for (const e of [...expansions]) {
-      const [mx, my] = mirrorCell(e.x, e.y);
-      if (mx === e.x && my === e.y) continue;
-      expansions.push(e.near === undefined ? { x: mx, y: my } : { x: mx, y: my, near: e.near + authoredStarts });
-    }
-    for (const k of [...chokepoints]) {
-      const [mx, my] = mirrorCell(k.x, k.y);
-      if (mx !== k.x || my !== k.y) chokepoints.push({ x: mx, y: my, r: k.r });
-    }
+      for (const s of authoredStarts) {
+        const [mx, my] = m(s.x, s.y);
+        if (mx === s.x && my === s.y) continue;
+        const slot = s.slot + k * authoredStarts.length;
+        if (slot > 7) errors.push(`line ${s.line}: mirrored start would be player ${slot + 1}, over 8`);
+        starts.push({ slot, x: mx, y: my, line: s.line });
+      }
+      for (const b of authoredBridges) {
+        const [mx, my] = m(b.x, b.y);
+        if (mx !== b.x || my !== b.y) named.push({ ...b, id: `${b.id}${bridgeSuffix[mi]}`, x: mx, y: my });
+      }
+      for (const e of authoredExpansions) {
+        const [mx, my] = m(e.x, e.y);
+        if (mx === e.x && my === e.y) continue;
+        expansions.push(e.near === undefined ? { x: mx, y: my } : { x: mx, y: my, near: e.near + k * authoredStarts.length });
+      }
+      for (const c of authoredChokepoints) {
+        const [mx, my] = m(c.x, c.y);
+        if (mx !== c.x || my !== c.y) chokepoints.push({ x: mx, y: my, r: c.r });
+      }
+    });
   }
 
   // Walls drawn with w: one wall object per 4-connected group.
@@ -580,7 +601,7 @@ export function buildMapJson(parsed: ParsedMapText, fallbackId: string): MapJson
     if (g < 0) errors.push(`line ${b.line}: bridge "${b.id}" at (${b.x},${b.y}) is not on a bridge deck (#)`);
     else if (!existing) groupName[g] = b;
     // A mirrored name that lands on its own bridge (one deck across the axis) is dropped.
-    else if (`${existing.id}_mirror` !== b.id) {
+    else if (existing.base !== b.base) {
       errors.push(`line ${b.line}: bridge at (${b.x},${b.y}) is already named "${existing.id}"`);
     }
   }

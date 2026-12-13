@@ -7,6 +7,10 @@
  * manifest once and falls back to the plain `assets/maps/<id>.json` when
  * there is no manifest (the dev server) or the id is not in it.
  *
+ * Map previews for the skirmish setup screen (card 1301) ride in the same
+ * manifest under `previews`: `assets/maps/previews/<id>.<hash>.png`, found
+ * through `resolveMapPreviewUrl`.
+ *
  * Card 109 does the same for the sprite atlas: tools/asset-manifest.ts
  * copies `assets/atlas.json` and each `assets/sheets/<id>.png` to hashed
  * names and writes `assets/manifest.json` (also no-cache) keyed by the
@@ -23,6 +27,10 @@ export const MAP_MANIFEST_PATH = 'assets/maps/manifest.json';
 export const MapManifestSchema = v.strictObject({
   version: v.literal(1),
   maps: v.record(v.pipe(v.string(), v.regex(/^[a-z0-9][a-z0-9-]*$/)), v.pipe(v.string(), v.regex(/^assets\/maps\/[a-z0-9][a-z0-9-]*\.[0-9a-f]{8,}\.json$/))),
+  previews: v.optional(
+    v.record(v.pipe(v.string(), v.regex(/^[a-z0-9][a-z0-9-]*$/)), v.pipe(v.string(), v.regex(/^assets\/maps\/previews\/[a-z0-9][a-z0-9-]*\.[0-9a-f]{8,}\.png$/))),
+    () => ({}),
+  ),
 });
 export type MapManifest = v.InferOutput<typeof MapManifestSchema>;
 
@@ -71,6 +79,19 @@ export async function resolveMapUrl(id: string, base = '/', fetcher: Fetcher = (
   const manifest = await pending;
   const hashed = manifest?.maps[id];
   return hashed ? `${root}${hashed}` : `${root}assets/maps/${id}.json`;
+}
+
+/** URL of a map's setup screen preview PNG (2 px per cell), hashed when the manifest lists it. */
+export async function resolveMapPreviewUrl(id: string, base = '/', fetcher: Fetcher = (u, i) => fetch(u, i)): Promise<string> {
+  const root = rootOf(base);
+  let pending = manifests.get(root);
+  if (!pending) {
+    pending = fetchManifest(root, fetcher);
+    manifests.set(root, pending);
+  }
+  const manifest = await pending;
+  const hashed = manifest?.previews[id];
+  return hashed ? `${root}${hashed}` : `${root}assets/maps/previews/${id}.png`;
 }
 
 async function fetchAssetManifest(root: string, fetcher: Fetcher): Promise<AssetManifest | null> {

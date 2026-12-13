@@ -17,3 +17,4 @@ public/assets/sheets/*.*.png
 assets/music/raw/
 public/audio/music/*.*.mp3
 public/audio/music/manifest.*.json
+public/assets/maps/previews/*.*.png
