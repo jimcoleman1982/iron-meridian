@@ -16,17 +16,21 @@
  * the selection. While repair or sell mode is on, a left click on the map
  * goes to `onModeClick` (card 405) instead of selecting or ordering. The
  * full priority chain with superweapon targeting is card 502.
+ *
+ * Card 501: a left press on the radar window goes to `onRadar` with the
+ * logical point (the session recenters the camera there when the radar is
+ * online), and dragging with the button held keeps sending the pointer
+ * until it is released, so the view scrolls with the drag.
  */
 import type { PlayerId } from '../core/ids';
 import type { Command } from '../sim/commands';
 import type { Rules } from '../sim/rules/load';
-import type { PlaceResult } from '../sim/systems/structures';
 import type { WorldState } from '../sim/types';
 import { getActor } from '../sim/world';
 import { isHarvestable } from '../sim/systems/harvest';
-import type { Placement } from './placement';
+import type { Placement, SeenPlaceResult } from './placement';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH, TACTICAL_HEIGHT, TACTICAL_WIDTH } from '../render/view';
-import { routePointer } from '../ui/layout';
+import { routePointer, sidebarHit } from '../ui/layout';
 import type { SidebarPointer } from './sidebarInput';
 import { isDrag, normalizeRect, resolveLeftClick, Selection, unitsInBox, type Rect } from './selection';
 
@@ -95,9 +99,17 @@ export class MouseOrders implements DragView {
   private last = { lx: 0, ly: 0 };
   dragRect: Rect | null = null;
   /** Called when a placement click lands on an illegal spot (the advisor's "cannot deploy here"). */
-  onPlacementRefused: ((result: PlaceResult) => void) | null = null;
+  onPlacementRefused: ((result: SeenPlaceResult) => void) | null = null;
   /** A left click on the map while repair or sell mode is on (card 405 acts on it), at a world pixel. */
   onModeClick: ((mode: 'repair' | 'sell', world: { x: number; y: number }) => void) | null = null;
+  /**
+   * Card 501: a left press, or a drag with the button held, on the radar
+   * window, at a logical point (`drag` is true after the first). Returns
+   * true when the radar took it (it is online), which starts a drag.
+   */
+  onRadar: ((lx: number, ly: number, drag: boolean) => boolean) | null = null;
+  /** A radar drag is in progress (card 501). */
+  private radarDrag = false;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -158,6 +170,11 @@ export class MouseOrders implements DragView {
     }
     if (e.button !== 0) return;
     if (overSidebar) {
+      // Card 501: the radar window recenters the view; the rest of the sidebar takes its own clicks.
+      if (sidebarHit(p.lx, p.ly)?.kind === 'radar' && this.onRadar) {
+        this.radarDrag = this.onRadar(p.lx, p.ly, false);
+        return;
+      }
       this.sidebar?.down(p.lx, p.ly, 0);
       return;
     }
@@ -194,6 +211,7 @@ export class MouseOrders implements DragView {
       else this.sidebar.leave();
     }
     if (p && this.placement) this.placement.hover(this.view.screenToWorld(p.lx, p.ly));
+    if (this.radarDrag && p) this.onRadar?.(p.lx, p.ly, true);
     const press = this.press;
     if (!press) return;
     if (!p) return;
@@ -213,6 +231,7 @@ export class MouseOrders implements DragView {
   private up(e: PointerEvent): void {
     this.sidebar?.up(e.button);
     if (e.button !== 0) return;
+    this.radarDrag = false;
     const press = this.press;
     if (!press) return;
     const state = this.game.world.state;
@@ -241,6 +260,7 @@ export class MouseOrders implements DragView {
 
   private cancel(): void {
     this.sidebar?.up(0);
+    this.radarDrag = false;
     this.press = null;
     this.dragRect = null;
   }

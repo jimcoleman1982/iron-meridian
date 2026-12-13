@@ -11,6 +11,7 @@ import { GameRenderer } from './render/renderer';
 import { TACTICAL_HEIGHT, TACTICAL_WIDTH } from './render/view';
 import { structureReadyInSlot } from './sim/systems/production';
 import type { WorldState } from './sim/types';
+import { radarToWorld } from './ui/radar';
 import { getActor } from './sim/world';
 import { SidebarModel } from './ui/sidebarModel';
 
@@ -19,38 +20,6 @@ const ADVISOR_TEXT: Record<SidebarAdvisorLine, string> = {
   buildingInProgress: 'Unable to comply. Building in progress.',
   unavailable: 'Unable to comply.',
 };
-
-/** Radius in cells of the `?shroud=test` stand-in sight (card 607 check, until card 501's real sight). */
-const TEST_SIGHT_CELLS = 5;
-
-/**
- * A stand-in revealed layer for checking the shroud drawing before card 501:
- * every cell within TEST_SIGHT_CELLS of one of the local player's actors
- * becomes revealed and stays revealed. Browser side only; the sim never
- * sees it.
- */
-function testRevealSource(state: () => WorldState, player: number): () => Uint8Array {
-  let revealed: Uint8Array | null = null;
-  return () => {
-    const s = state();
-    const { w, h } = s.map;
-    if (!revealed || revealed.length !== w * h) revealed = new Uint8Array(w * h);
-    const r = TEST_SIGHT_CELLS;
-    for (const a of s.actors) {
-      if (a.owner !== player || a.dead || a.projectile || !a.pos) continue;
-      const cx = a.pos.cell % w;
-      const cy = Math.floor(a.pos.cell / w);
-      for (let dy = -r; dy <= r; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-          const x = cx + dx;
-          const y = cy + dy;
-          if (x >= 0 && y >= 0 && x < w && y < h && dx * dx + dy * dy <= r * r) revealed[y * w + x] = 1;
-        }
-      }
-    }
-    return revealed;
-  };
-}
 
 /** How long a one-line notice (saved, loaded, exported) stays up. */
 const NOTICE_MS = 2000;
@@ -87,9 +56,14 @@ async function boot(): Promise<void> {
     renderer.setSidebarSource({ model: sidebar, state: () => game.world.state, rules: () => game.world.rules, player: game.localPlayer });
     game.bus.onAny((e) => sidebar.noteEvent(e));
     let actors: ActorLayer;
-    // Card 607: ?shroud=test draws the shroud over a stand-in reveal around the local player's units.
-    const shroudTest = new URLSearchParams(window.location.search).get('shroud') === 'test';
-    if (shroudTest) renderer.setRevealSource(testRevealSource(() => game.world.state, game.localPlayer));
+    // Card 501: a press or drag on the radar recenters the view while the radar is online.
+    mouse.onRadar = (lx, ly, drag) => {
+      const g = renderer.radar.currentGeometry;
+      if (sidebar.radar !== 'online' || !g) return false;
+      const at = radarToWorld(g, lx, ly, drag);
+      if (at) renderer.centerView(at.x, at.y);
+      return true;
+    };
     // New layers for a world: a fresh actor layer also means fresh interpolation state.
     const attach = (state: WorldState): void => {
       const layers = renderer.attachWorld(state, selection, groups, game.world.rules, game.localPlayer);
@@ -122,7 +96,6 @@ async function boot(): Promise<void> {
     const loop = new GameLoop(() => {
       actors.capture();
       game.step();
-      if (shroudTest && game.world.state.tick % 5 === 0) renderer.invalidateShroud();
     });
     renderer.onFrame((dtMs) => {
       actors.setAlpha(loop.advance(dtMs).alpha);

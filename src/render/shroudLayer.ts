@@ -1,27 +1,20 @@
 /**
- * The shroud drawing routine (card 607, research/07 section 4). The sim's
- * per-player `revealed` bit layer arrives with card 501; until then the
- * layer is given no source and treats every cell as revealed, so it draws
- * nothing. The routine is ready for the real layer:
+ * The shroud drawing routine (card 607, research/07 section 4), fed by the
+ * sim's per-player revealed bits since card 501.
  *
- * 1. Auto-reveal (research/07, "How the shroud edge is drawn"): a display
- *    copy of the revealed layer is fixed up so no cell needs an edge shape
- *    the art cannot show well. A shrouded cell with revealed cells on two
- *    opposite sides (north and south, or east and west) is opened, and a
- *    revealed cell with shroud on two opposite sides opens those two
- *    neighbors, repeated until nothing changes (at most AUTO_REVEAL_PASSES).
- *    Off the grid counts like the cell itself, so map edges never trigger it.
- *    This only changes what is drawn; the sim's layer is never written.
- * 2. Each display-revealed cell takes the 8-neighbor mask of its revealed
- *    neighbors (N 1, NE 2, E 4, SE 8, S 16, SW 32, W 64, NW 128; off the
- *    grid counts as revealed), reduced so a diagonal counts only when both
- *    cardinals beside it are revealed (`reduceBlob`). 255 draws nothing
- *    (`shroud.clear`), any other mask draws `shroud.<mask>`; a shrouded
- *    cell draws `shroud.solid`. The 47 reduced masks are exactly the 47
- *    edge sprites of card 605.
+ * The source is the sim's `revealed` layer and the local player's bit. The
+ * sim already applies the auto-reveal (src/sim/map/visibility.ts), so every
+ * pattern this layer meets has an edge sprite. Each revealed cell takes the
+ * 8-neighbor mask of its revealed neighbors (N 1, NE 2, E 4, SE 8, S 16,
+ * SW 32, W 64, NW 128; off the grid counts as revealed), reduced so a
+ * diagonal counts only when both cardinals beside it are revealed
+ * (`reduceBlob`). 255 draws nothing (`shroud.clear`), any other mask draws
+ * `shroud.<mask>`; a shrouded cell draws `shroud.solid`. The 47 reduced
+ * masks are exactly the 47 edge sprites of card 605.
  *
- * The per-cell sprite choice is cached and recomputed only when
- * `invalidate()` is called (card 501 calls it when reveal changes); each
+ * The per-cell sprite choice is cached. `invalidate()` recomputes it all
+ * (a new world, a load); `invalidateCells()` recomputes only the cells a
+ * cellRevealed or cellShrouded event lists and their eight neighbors. Each
  * frame draws the cached choice for the cells in view from a sprite pool.
  */
 import { Container, Sprite } from 'pixi.js';
@@ -29,32 +22,34 @@ import { CELL_PX } from '../core/fixed';
 import type { SpriteAtlas } from './atlas';
 import { NEIGHBORS, reduceBlob } from './tileset';
 
-/** Most fix-up passes over the grid; real reveals (unions of sight discs) settle in one or two. */
-export const AUTO_REVEAL_PASSES = 4;
-
 /** Cached choice per cell: draw nothing. */
 export const SHROUD_CLEAR = -1;
 /** Cached choice per cell: the solid black cell. */
 export const SHROUD_SOLID = -2;
 
+/** Any set bit counts as revealed: for plain 0 and 1 layers. */
+export const ANY_BIT = 0xff;
+
 /**
  * 8-neighbor mask of revealed neighbors of (x, y), bits clockwise from
- * north. Cells off the grid count as revealed so map edges draw no border.
+ * north. A cell is revealed when it has `bit` set (the local player's bit
+ * of the sim's layer). Cells off the grid count as revealed so map edges
+ * draw no border.
  */
-export function revealedMask(revealed: ArrayLike<number>, w: number, h: number, x: number, y: number): number {
+export function revealedMask(revealed: ArrayLike<number>, w: number, h: number, x: number, y: number, bit = ANY_BIT): number {
   let m = 0;
   for (let i = 0; i < 8; i++) {
     const [dx, dy] = NEIGHBORS[i]!;
     const nx = x + dx;
     const ny = y + dy;
-    if (nx < 0 || ny < 0 || nx >= w || ny >= h || revealed[ny * w + nx]) m |= 1 << i;
+    if (nx < 0 || ny < 0 || nx >= w || ny >= h || (revealed[ny * w + nx]! & bit) !== 0) m |= 1 << i;
   }
   return m;
 }
 
 /** The reduced edge mask a revealed cell draws, 255 for no edge. */
-export function shroudEdgeMask(revealed: ArrayLike<number>, w: number, h: number, x: number, y: number): number {
-  return reduceBlob(revealedMask(revealed, w, h, x, y));
+export function shroudEdgeMask(revealed: ArrayLike<number>, w: number, h: number, x: number, y: number, bit = ANY_BIT): number {
+  return reduceBlob(revealedMask(revealed, w, h, x, y, bit));
 }
 
 /** Atlas sprite id for a cached cell choice, or null for nothing to draw. */
@@ -64,79 +59,18 @@ export function shroudSpriteId(choice: number): string | null {
   return `shroud.${choice}`;
 }
 
-/** The cached choice for one cell of a display layer. */
-export function shroudChoice(display: ArrayLike<number>, w: number, h: number, x: number, y: number): number {
-  if (!display[y * w + x]) return SHROUD_SOLID;
-  const m = shroudEdgeMask(display, w, h, x, y);
+/** The cached choice for one cell of a revealed layer. */
+export function shroudChoice(revealed: ArrayLike<number>, w: number, h: number, x: number, y: number, bit = ANY_BIT): number {
+  if ((revealed[y * w + x]! & bit) === 0) return SHROUD_SOLID;
+  const m = shroudEdgeMask(revealed, w, h, x, y, bit);
   return m === 255 ? SHROUD_CLEAR : m;
 }
 
 /**
- * The display copy of a revealed layer with the auto-reveal fix-ups applied
- * (see the file header). Pure: `revealed` is not changed.
+ * Where the revealed layer comes from: the sim's `revealed` bytes and the
+ * local player's bit. Null (or a null result) means everything is revealed.
  */
-export function autoReveal(revealed: ArrayLike<number>, w: number, h: number, passes = AUTO_REVEAL_PASSES): Uint8Array {
-  const out = new Uint8Array(w * h);
-  for (let i = 0; i < out.length; i++) out[i] = revealed[i] ? 1 : 0;
-  // Off the grid counts like the cell itself, so the map edge never makes a shape illegal.
-  const open = (x: number, y: number, self: boolean): boolean => (x < 0 || y < 0 || x >= w || y >= h ? self : out[y * w + x] === 1);
-  const reveal = (x: number, y: number): boolean => {
-    if (x < 0 || y < 0 || x >= w || y >= h || out[y * w + x] === 1) return false;
-    out[y * w + x] = 1;
-    return true;
-  };
-  for (let pass = 0; pass < passes; pass++) {
-    let changed = false;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const self = out[y * w + x] === 1;
-        const n = open(x, y - 1, self);
-        const s = open(x, y + 1, self);
-        const e = open(x + 1, y, self);
-        const wv = open(x - 1, y, self);
-        if (!self) {
-          // A one-cell sliver or hole of shroud between revealed cells.
-          if ((n && s) || (e && wv)) changed = reveal(x, y) || changed;
-          continue;
-        }
-        // A revealed cell pinched between shroud on opposite sides.
-        if (!n && !s) {
-          const a = reveal(x, y - 1);
-          const b = reveal(x, y + 1);
-          changed = a || b || changed;
-        }
-        if (!e && !wv) {
-          const a = reveal(x + 1, y);
-          const b = reveal(x - 1, y);
-          changed = a || b || changed;
-        }
-      }
-    }
-    if (!changed) break;
-  }
-  return out;
-}
-
-/** True when some display-revealed cell is pinched between shroud on opposite cardinal sides, or some shroud cell between revealed ones. */
-export function hasIllegalShapes(display: ArrayLike<number>, w: number, h: number): boolean {
-  const open = (x: number, y: number, self: boolean): boolean => (x < 0 || y < 0 || x >= w || y >= h ? self : display[y * w + x] === 1);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const self = display[y * w + x] === 1;
-      const n = open(x, y - 1, self);
-      const s = open(x, y + 1, self);
-      const e = open(x + 1, y, self);
-      const wv = open(x - 1, y, self);
-      if (self) {
-        if ((!n && !s) || (!e && !wv)) return true;
-      } else if ((n && s) || (e && wv)) return true;
-    }
-  }
-  return false;
-}
-
-/** Where the revealed layer comes from: null (or a null result) means everything is revealed. */
-export type RevealSource = () => ArrayLike<number> | null;
+export type RevealSource = () => { readonly cells: ArrayLike<number>; readonly bit: number } | null;
 
 export class ShroudLayer {
   readonly container = new Container();
@@ -153,17 +87,43 @@ export class ShroudLayer {
     this.invalidate();
   }
 
-  /** Recomputes the cached cell choices from the source (call when the revealed layer changes). */
+  /** Recomputes every cached cell choice from the source (a new world or a load). */
   invalidate(): void {
-    const revealed = this.source?.() ?? null;
-    if (!revealed) {
+    const src = this.source?.() ?? null;
+    if (!src) {
       this.choices = null;
       return;
     }
-    const display = autoReveal(revealed, this.w, this.h);
     const choices = new Int16Array(this.w * this.h);
-    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) choices[y * this.w + x] = shroudChoice(display, this.w, this.h, x, y);
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) choices[y * this.w + x] = shroudChoice(src.cells, this.w, this.h, x, y, src.bit);
     this.choices = choices;
+  }
+
+  /** Recomputes only the listed cells and their eight neighbors (a cellRevealed or cellShrouded batch). */
+  invalidateCells(cells: readonly number[]): void {
+    const src = this.source?.() ?? null;
+    const choices = this.choices;
+    if (!src || !choices) {
+      this.invalidate();
+      return;
+    }
+    const { w, h } = this;
+    for (const c of cells) {
+      const cx = c % w;
+      const cy = (c - cx) / w;
+      for (let y = cy - 1; y <= cy + 1; y++) {
+        if (y < 0 || y >= h) continue;
+        for (let x = cx - 1; x <= cx + 1; x++) {
+          if (x < 0 || x >= w) continue;
+          choices[y * w + x] = shroudChoice(src.cells, w, h, x, y, src.bit);
+        }
+      }
+    }
+  }
+
+  /** The cached choice of a cell (tests), or SHROUD_CLEAR with no source. */
+  choiceAt(x: number, y: number): number {
+    return this.choices?.[y * this.w + x] ?? SHROUD_CLEAR;
   }
 
   /** Draws the shroud for the cells in a view rectangle (world pixels). */

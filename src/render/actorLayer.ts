@@ -160,6 +160,8 @@ export class ActorLayer {
   private readonly ramps: (string | undefined)[];
   private alpha = 1;
   private frameNo = 0;
+  /** Card 501: actors not to draw (enemies the local player cannot see). Null draws everything. */
+  hidden: ((a: Actor) => boolean) | null = null;
   private stat: ActorLayerStats = { actors: 0, drawn: 0, sprites: 0 };
 
   constructor(
@@ -429,6 +431,8 @@ export class ActorLayer {
     for (const a of this.state.actors) {
       if (!a.pos) continue;
       alive.add(a.id);
+      // Not drawn: its sprites stay in the pool, hidden like a culled actor's.
+      if (this.hidden?.(a)) continue;
       let n: number;
       if (a.projectile) n = a.dead ? 0 : this.drawProjectile(a, viewX, viewY, viewW, viewH);
       else if (a.structure) n = this.drawStructure(a, viewX, viewY, viewW, viewH);

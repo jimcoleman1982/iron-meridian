@@ -657,6 +657,8 @@ export const RulesSchema = v.strictObject({
     survivorRatePercent: ConstantSchema,
     maxSurvivors: ConstantSchema,
     survivorMinHp: ConstantSchema,
+    /** Card 501: ticks between creeps of the shroud edge under the Shroud Regrows map rule. */
+    shroudRegrowTicks: ConstantSchema,
   }),
   flags: v.strictObject({
     buildQueue: FlagSchema,

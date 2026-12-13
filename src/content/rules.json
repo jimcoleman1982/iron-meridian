@@ -201,7 +201,8 @@
     "structureSurvivorOneIn": {"value": 3, "source": "ra1-code", "note": "Each solid footprint cell of a destroyed crewed building rolls 1 in this many for one survivor (research/03 section 6d)"},
     "survivorRatePercent": {"value": 40, "source": "ra1-rules", "note": "Most survivors of a building with no crew count: cost x this percent / 100 (a rifleman's cost), clamped 1 to maxSurvivors"},
     "maxSurvivors": {"value": 5, "source": "ra1-code"},
-    "survivorMinHp": {"value": 5, "source": "ra1-code", "note": "A building's survivors start with 5 HP up to full"}
+    "survivorMinHp": {"value": 5, "source": "ra1-code", "note": "A building's survivors start with 5 HP up to full"},
+    "shroudRegrowTicks": {"value": 3600, "source": "ra1-rules", "note": "Card 501: Shroud Regrows creeps the edge back one cell every 4 game minutes (research/07 section 4)"}
   },
   "flags": {
     "buildQueue": {"value": false, "source": "ra1-code", "note": "one item per production category"},

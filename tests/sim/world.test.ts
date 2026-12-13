@@ -58,7 +58,8 @@ describe('world, commands and the tick', () => {
   it('spawns through a command and emits spawned', () => {
     const world = newWorld(mapFromAscii(OPEN));
     spawn(world, 2, 1);
-    const events = stepWorld(world);
+    // Card 501: the tank's sight also reveals cells; only the spawn matters here.
+    const events = stepWorld(world).filter((e) => e.kind !== 'cellRevealed');
     expect(events).toEqual([{ kind: 'spawned', tick: 0, id: 1, defId: 'medium_tank', owner: 0, cell: cellAt(world.state.map, 2, 1) }]);
     const a = getActor(world.state, 1)!;
     expect(a.pos).toEqual({ x: cellCenterLepton(2), y: cellCenterLepton(1), cell: cellAt(world.state.map, 2, 1), height: 0 });

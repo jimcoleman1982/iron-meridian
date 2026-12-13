@@ -22,6 +22,7 @@ import { toggleRepairCommand } from './repair';
 import { sellCommand } from './sell';
 import { spawnUnit } from './spawn';
 import { deployCommand, placeStructureCommand, spawnStructure } from './structures';
+import { placementInShroud } from './vision';
 
 function inGrid(world: World, cell: number): boolean {
   return Number.isInteger(cell) && cell >= 0 && cell < world.state.map.w * world.state.map.h;
@@ -255,7 +256,10 @@ export function executeCommand(world: World, sc: ScheduledCommand): void {
       debugDamage(world, cmd);
       break;
     case 'placeStructure':
-      placeStructureCommand(world, sc.player, cmd);
+      // Card 501: every placement cell must be revealed for the placing player.
+      if (placementInShroud(world, sc.player, cmd)) {
+        world.events.push({ kind: 'placementRefused', tick: world.state.tick, player: sc.player, defId: cmd.def, cell: cmd.cell, reason: 'shroud' });
+      } else placeStructureCommand(world, sc.player, cmd);
       break;
     case 'deploy':
       deployCommand(world, sc.player, cmd);

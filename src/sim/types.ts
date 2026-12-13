@@ -308,6 +308,18 @@ export interface OreScanState {
   mineTimers: number[];
 }
 
+/**
+ * Card 501: the cell, sight radius and owner an actor last looked from
+ * (src/sim/systems/vision.ts). Between ticks every live seeing actor has
+ * one at its current cell, so the list follows from the actors.
+ */
+export interface VisionLook {
+  id: ActorId;
+  cell: number;
+  r: number;
+  owner: PlayerId;
+}
+
 /** A queued path search (src/sim/path/pathQueue.ts). */
 export interface PathRequest {
   id: ActorId;
@@ -550,6 +562,13 @@ export interface WorldState {
    * (src/sim/spatial.ts).
    */
   buckets: number[][];
+  // ---- Shroud (card 501, src/sim/map/visibility.ts and src/sim/systems/vision.ts). ----
+  /** Per cell, bit p set once player p has revealed it. Placement needs it, so it is saved and hashed. */
+  revealed: Uint8Array;
+  /** Per player and cell (`player * cells + cell`), how many of the player's actors see the cell now. Rebuilt on load. */
+  visibleNow: Uint16Array;
+  /** Where each seeing actor last looked from, ascending by id. Follows from the actors; rebuilt on load. */
+  looks: VisionLook[];
   players: PlayerState[];
   actors: Actor[];
   nextId: ActorId;

@@ -18,12 +18,19 @@
  * of its own small atlas, from the sidebar model main.ts keeps
  * (`setSidebarSource`). Edge scrolling ignores the sidebar except for the
  * screen's right edge band.
+ *
+ * Card 501: `attachWorld` points the shroud at the local player's bit of
+ * the sim's revealed layer (unless `setRevealSource` gave another), and
+ * cellRevealed and cellShrouded events redraw just those cells of the
+ * shroud and the minimap. Enemy actors in cells the local player cannot
+ * see are not drawn.
  */
 import { Application, Container, Text, TextureSource, type Ticker } from 'pixi.js';
 import { CELL_PX } from '../core/fixed';
 import type { SimEvent } from '../sim/events';
 import type { GameMap } from '../sim/map/types';
 import type { WorldState } from '../sim/types';
+import { actorVisibleTo } from '../sim/map/visibility';
 import type { Rules } from '../sim/rules/load';
 import type { PlayerId } from '../core/ids';
 import { sidebarEdge } from '../ui/layout';
@@ -42,6 +49,7 @@ import { DebugOverlay } from './debugOverlay';
 import { EffectsLayer } from './effectsLayer';
 import { PathOverlay } from './pathOverlay';
 import { SelectionLayer, type GroupSource } from './selectionLayer';
+import type { RadarMap } from './radar';
 import { loadSidebarAtlas, Sidebar } from './sidebar';
 import { TerrainLayer } from './terrainLayer';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH, TACTICAL_HEIGHT, TACTICAL_WIDTH, fitScreen } from './view';
@@ -70,6 +78,8 @@ export class GameRenderer {
   private camera: Camera | null = null;
   /** Width in cells of the map set last, to turn event cells into x, y. */
   private mapW = 0;
+  /** The player whose shroud and minimap are drawn (set by attachWorld). */
+  private localPlayer = 0;
   private readonly frameHooks: ((dtMs: number) => void)[] = [];
   private readonly keyHooks: ((e: KeyboardEvent) => void)[] = [];
 
@@ -170,18 +180,23 @@ export class GameRenderer {
   }
 
   /**
-   * Where the shroud layer reads the local player's revealed cells (card
-   * 501 provides it). Null, the default, means everything is revealed.
-   * Takes effect on the next `attachWorld`; call `invalidateShroud` when
-   * the layer changes.
+   * Overrides where the shroud layer reads the revealed cells. Null, the
+   * default, means the attached world's own layer for the local player
+   * (card 501). Takes effect on the next `attachWorld`; call
+   * `invalidateShroud` when the layer changes outside the sim's events.
    */
   setRevealSource(source: RevealSource | null): void {
     this.revealSource = source;
   }
 
-  /** Recomputes the shroud edges after the revealed layer changed. */
+  /** Recomputes all the shroud edges. */
   invalidateShroud(): void {
     this.shroud?.invalidate();
+  }
+
+  /** The minimap's current geometry, for turning a click on it into a world point (card 501). */
+  get radar(): RadarMap {
+    return this.sidebar.radarMap;
   }
 
   /** Feeds a sim event to the effects (fired, impact, destroyed) and the infantry fire anims. */
@@ -189,6 +204,11 @@ export class GameRenderer {
     if (e.kind === 'fired') this.actors?.noteFired(e);
     // Card 404: ore growth, spread and scooping redraw that cell's terrain chunk and radar pixel.
     if (e.kind === 'resourceChanged' && this.mapW > 0) this.invalidateCell(e.cell % this.mapW, Math.floor(e.cell / this.mapW));
+    // Card 501: the local player's reveal changes redraw only those shroud cells and radar pixels.
+    if ((e.kind === 'cellRevealed' || e.kind === 'cellShrouded') && e.player === this.localPlayer) {
+      this.shroud?.invalidateCells(e.cells);
+      this.sidebar.invalidateCells(e.cells);
+    }
     this.effects?.handle(e);
   }
 
@@ -198,7 +218,7 @@ export class GameRenderer {
     this.terrain = new TerrainLayer(this.app.renderer, map, this.atlas);
     this.mapW = map.w;
     this.world.addChildAt(this.terrain.container, 0);
-    this.sidebar.setMap(map, this.atlas);
+    this.sidebar.setMap(map);
     this.camera = new Camera(cameraBounds(map.bounds, TACTICAL_WIDTH, TACTICAL_HEIGHT), TACTICAL_WIDTH, TACTICAL_HEIGHT);
     const start = map.starts[0];
     if (start) this.camera.centerOn(start.x * CELL_PX + CELL_PX / 2, start.y * CELL_PX + CELL_PX / 2);
@@ -228,12 +248,18 @@ export class GameRenderer {
     if (wasShown) this.paths.toggle();
     const art = this.art;
     this.sidebar.setPlayer(state.players[localPlayer]?.faction ?? 'concord');
+    this.localPlayer = localPlayer;
+    const fog = rules?.flags.fogRehides === true;
+    this.sidebar.attachWorld(state, localPlayer, fog);
     const actors = new ActorLayer(state, rules, art, this.shadows);
+    // Card 501: enemies where the local player cannot see are not drawn.
+    actors.hidden = (a) => !actorVisibleTo(state, localPlayer, a, fog);
     this.actors = actors;
     this.effects = new EffectsLayer(state, actors, rules, art);
     this.smudges = new SmudgeLayer(state);
     this.ghost = new PlacementLayer(state, rules, localPlayer, art);
-    this.shroud = new ShroudLayer(state.map.w, state.map.h, art, this.revealSource);
+    const bit = 1 << localPlayer;
+    this.shroud = new ShroudLayer(state.map.w, state.map.h, art, this.revealSource ?? (() => ({ cells: state.revealed, bit })));
     this.marks = new SelectionLayer(state, selection, groups, (id, x, y) => actors.drawPosition(id, x, y), rules, art);
     // Card 406: harvester load pips (card 404's cargo and gems out of capacity), aircraft ammo otherwise.
     this.marks.pipSource = { pips: (a) => unitPips(rules, a) };
@@ -288,7 +314,7 @@ export class GameRenderer {
   /** Marks a changed cell for redraw on the terrain and the radar. */
   invalidateCell(x: number, y: number): void {
     this.terrain?.invalidateCell(x, y);
-    this.sidebar.invalidateCell(x, y);
+    this.sidebar.invalidateCells([y * this.mapW + x]);
   }
 
   private frame(ticker: Ticker): void {
@@ -297,7 +323,6 @@ export class GameRenderer {
     this.debug.sample(dt);
     const cam = this.camera;
     const sb = this.sidebarSource;
-    if (sb) this.sidebar.update(sb.model, sb.state(), sb.rules(), sb.player, dt);
     if (cam && this.terrain) {
       const input = this.input.read();
       input.edge = sidebarEdge(input.edge, this.pointer.x, this.pointer.y);
@@ -315,6 +340,8 @@ export class GameRenderer {
       this.marks?.update();
       this.sidebar.setView(cam.x, cam.y);
     }
+    // After the camera moved, so the minimap's view box is this frame's.
+    if (sb) this.sidebar.update(sb.model, sb.state(), sb.rules(), sb.player, dt);
     this.debug.update(dt, this.terrain?.stats() ?? null, cam?.x ?? 0, cam?.y ?? 0, cam?.currentInertia ?? 0, this.spriteCount());
   }
 

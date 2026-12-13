@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { AtlasDoc } from '../../src/render/atlasData';
-import { autoReveal, hasIllegalShapes, revealedMask, SHROUD_CLEAR, SHROUD_SOLID, shroudChoice, shroudEdgeMask, shroudSpriteId } from '../../src/render/shroudLayer';
+import { revealedMask, SHROUD_CLEAR, SHROUD_SOLID, shroudChoice, shroudEdgeMask, ShroudLayer, shroudSpriteId } from '../../src/render/shroudLayer';
 import { BLOB_MASKS } from '../../src/render/tileset';
 
 const atlas = JSON.parse(readFileSync(fileURLToPath(new URL('../../public/assets/atlas.json', import.meta.url)), 'utf8')) as AtlasDoc;
@@ -14,33 +14,6 @@ function grid(rows: string[]): { r: Uint8Array; w: number; h: number } {
   const r = new Uint8Array(w * h);
   rows.forEach((row, y) => [...row].forEach((c, x) => (r[y * w + x] = c === '#' ? 1 : 0)));
   return { r, w, h };
-}
-
-function rows(d: Uint8Array, w: number, h: number): string[] {
-  return Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => (d[y * w + x] ? '#' : '.')).join(''));
-}
-
-/** Seeded discs of reveal, like a scattering of units with sight up to 10. */
-function discs(seed: number, w: number, h: number, count: number): Uint8Array {
-  let s = seed;
-  const rnd = (): number => {
-    s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff;
-    return s / 0x7fffffff;
-  };
-  const r = new Uint8Array(w * h);
-  for (let k = 0; k < count; k++) {
-    const cx = Math.floor(rnd() * w);
-    const cy = Math.floor(rnd() * h);
-    const rad = 1 + Math.floor(rnd() * 10);
-    for (let y = -rad; y <= rad; y++) {
-      for (let x = -rad; x <= rad; x++) {
-        const X = cx + x;
-        const Y = cy + y;
-        if (x * x + y * y <= rad * rad && X >= 0 && Y >= 0 && X < w && Y < h) r[Y * w + X] = 1;
-      }
-    }
-  }
-  return r;
 }
 
 describe('shroud edge masks (card 607)', () => {
@@ -78,33 +51,41 @@ describe('shroud edge masks (card 607)', () => {
   });
 });
 
-describe('auto-reveal (research/07: no illegal shapes)', () => {
-  it('opens a one-cell sliver of shroud between revealed cells', () => {
-    const { r, w, h } = grid(['#.#', '###']);
-    expect(rows(autoReveal(r, w, h), w, h)).toEqual(['###', '###']);
+describe('the sim layer as the source (card 501)', () => {
+  it('reads one player bit of the revealed bytes', () => {
+    // Player 0 (bit 1) sees the left column; player 1 (bit 2) the right one.
+    const r = Uint8Array.from([1, 0, 2, 1, 0, 2, 1, 0, 2]);
+    expect(shroudChoice(r, 3, 3, 0, 1, 1)).not.toBe(SHROUD_SOLID);
+    expect(shroudChoice(r, 3, 3, 2, 1, 1)).toBe(SHROUD_SOLID);
+    expect(shroudChoice(r, 3, 3, 2, 1, 2)).not.toBe(SHROUD_SOLID);
+    expect(revealedMask(r, 3, 3, 1, 1, 2)).toBe(2 | 4 | 8);
   });
 
-  it('opens the sides of a revealed cell pinched between shroud', () => {
-    const { r, w, h } = grid(['.....', '..#..', '.###.', '#####']);
-    // The top cell of the bump has shroud east and west: both open.
-    expect(rows(autoReveal(r, w, h), w, h)).toEqual(['.....', '.###.', '.###.', '#####']);
+  it('recomputes only the changed cells and their neighbors', () => {
+    const w = 10;
+    const h = 10;
+    const cells = new Uint8Array(w * h);
+    const layer = new ShroudLayer(w, h, null, () => ({ cells, bit: 1 }));
+    expect(layer.choiceAt(5, 5)).toBe(SHROUD_SOLID);
+    // Reveal a 3 x 3 block without telling the layer: nothing changes yet.
+    for (let y = 4; y <= 6; y++) for (let x = 4; x <= 6; x++) cells[y * w + x] = 1;
+    expect(layer.choiceAt(5, 5)).toBe(SHROUD_SOLID);
+    // Tell it about the center only: the center and its eight neighbors update, nothing farther out.
+    layer.invalidateCells([5 * w + 5]);
+    expect(layer.choiceAt(5, 5)).toBe(SHROUD_CLEAR);
+    expect(layer.choiceAt(4, 4)).toBe(4 | 8 | 16);
+    expect(layer.choiceAt(7, 5)).toBe(SHROUD_SOLID);
+    // A full invalidate matches telling it about every changed cell.
+    const partial = Array.from({ length: w * h }, (_, i) => layer.choiceAt(i % w, Math.floor(i / w)));
+    layer.invalidate();
+    const full = Array.from({ length: w * h }, (_, i) => layer.choiceAt(i % w, Math.floor(i / w)));
+    expect(partial).toEqual(full);
+    layer.destroy();
   });
 
-  it('never writes the source layer, and leaves a clean reveal alone', () => {
-    const { r, w, h } = grid(['.....', '.###.', '.###.', '.....']);
-    const copy = r.slice();
-    expect(rows(autoReveal(r, w, h), w, h)).toEqual(rows(r, w, h));
-    expect(r).toEqual(copy);
-  });
-
-  it('leaves no illegal shapes on random unions of sight discs, and adds little', () => {
-    for (let seed = 1; seed <= 60; seed++) {
-      const r = discs(seed, 48, 48, 1 + (seed % 9));
-      const d = autoReveal(r, 48, 48);
-      expect(hasIllegalShapes(d, 48, 48)).toBe(false);
-      for (let i = 0; i < r.length; i++) if (r[i]) expect(d[i]).toBe(1);
-      const added = d.reduce((a, b) => a + b, 0) - r.reduce((a, b) => a + b, 0);
-      expect(added).toBeLessThanOrEqual(12 * (1 + (seed % 9)));
-    }
+  it('draws everything clear with no source', () => {
+    const layer = new ShroudLayer(4, 4, null, null);
+    expect(layer.choiceAt(1, 1)).toBe(SHROUD_CLEAR);
+    layer.destroy();
   });
 });

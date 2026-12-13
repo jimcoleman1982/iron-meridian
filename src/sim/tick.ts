@@ -20,6 +20,7 @@ import { updatePower } from './systems/power';
 import { updateProduction } from './systems/production';
 import { updateStructure } from './systems/structures';
 import { updateVictory } from './systems/victory';
+import { radarEvents, radarSnapshot, updateVision } from './systems/vision';
 import { updateWeapon } from './systems/weapons';
 import type { SimEvent } from './events';
 import type { World } from './world';
@@ -87,7 +88,10 @@ function factoriesPhase(world: World): void {
  * 404: every player's ore storage is recomputed.
  */
 function housesPhase(world: World): void {
+  // Card 501: the power pass decides radarOnline; its changes become radarOnline and radarOffline events.
+  const radarBefore = radarSnapshot(world.state);
   updatePower(world);
+  radarEvents(world, radarBefore);
   // Card 404: storage from the refineries and silos; stored ore above it is lost.
   updateStorage(world);
 }
@@ -114,6 +118,8 @@ export function stepWorld(world: World): readonly SimEvent[] {
   victoryPhase(world);
   // Card 304: dying actors age; those whose death has played out leave the world and let their survivors out.
   updateDeaths(world);
+  // Card 501: sight reveals the shroud, after removals so a removed actor's look is taken away.
+  updateVision(world);
   // Terrain changed this tick (bridge, tree, wall): rebuild zones once.
   flushMapChanges(world.state);
   world.state.tick++;

@@ -76,6 +76,11 @@ export const STATE_HASH_COVERAGE: { readonly [K in keyof WorldState]-?: HashCove
   victory: 'hashed',
   // Card 303: the spatial buckets follow from the actors' cells (rebuilt on load).
   buckets: 'derived',
+  // Card 501: the revealed bits decide where a player may place a structure, so they are hashed. The
+  // visibleNow counts and the looks follow from the actors' cells (rebuilt on load).
+  revealed: 'hashed',
+  visibleNow: 'derived',
+  looks: 'derived',
   players: 'hashed',
   actors: 'hashed',
   nextId: 'hashed',
@@ -669,6 +674,8 @@ export function hashWorldState(state: WorldState): number {
       state.vehicleAt,
       state.buildingAt,
       state.infantrySpots,
+      // Card 501: the per-player revealed bits.
+      state.revealed,
     ],
     pathQueue: state.pathQueue,
     nextId: state.nextId,

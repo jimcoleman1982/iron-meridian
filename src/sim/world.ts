@@ -8,6 +8,7 @@ import type { ActorId, PlayerId } from '../core/ids';
 import { NO_ACTOR } from '../core/ids';
 import { createCellLayers, initCellLayers } from './map/cells';
 import { createBuckets } from './spatial';
+import { createVisibilityLayers } from './map/visibility';
 import { newOreScan } from './systems/ore';
 import { emptyPrimaries, emptyProduction } from './systems/production';
 import { techLevelForSetting } from './systems/techTree';
@@ -102,6 +103,8 @@ export function createWorldState(setup: WorldSetup): WorldState {
     oreScan: newOreScan(map, setup.rules),
     victory: newVictory(),
     buckets: createBuckets(map.w, map.h),
+    // Card 501: nothing revealed yet; the vision pass at the end of each tick fills it in.
+    ...createVisibilityLayers(map.w * map.h, players.length),
     players,
     actors: [],
     nextId: 1,

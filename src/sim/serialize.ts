@@ -47,6 +47,8 @@ import { buildMovementTable } from './map/load';
 import type { GameMap } from './map/types';
 import { createZones } from './map/zones';
 import { createBuckets, rebuildBuckets } from './spatial';
+import { createVisibilityLayers } from './map/visibility';
+import { rebuildVision } from './systems/vision';
 import type { Rules } from './rules/load';
 import type { Actor, OreScanState, PathRequest, PlayerState, VictoryState, WorldState } from './types';
 import type { ScheduledCommand } from './commands';
@@ -100,6 +102,8 @@ export interface SavedState {
   overlayLevel: PackedArray;
   smudge: PackedArray;
   smudgeLevel: PackedArray;
+  /** Card 501: the per-player revealed bits. */
+  revealed: PackedArray;
   pathQueue: Plain;
   /** Card 404: the ore scan and ore mine timers. */
   oreScan: Plain;
@@ -158,6 +162,10 @@ const STATE_FIELDS: { readonly [K in keyof WorldState]-?: Placement } = {
   victory: 'saved',
   // Card 303: follows from the actors' cells; rebuilt on load.
   buckets: 'rebuilt',
+  // Card 501: the revealed bits are saved; the visibleNow counts and the looks follow from the actors.
+  revealed: 'saved',
+  visibleNow: 'rebuilt',
+  looks: 'rebuilt',
   players: 'saved',
   actors: 'saved',
   nextId: 'saved',
@@ -323,6 +331,7 @@ export function serialize(state: WorldState, rules: Pick<Rules, 'hash'>): SaveBl
     overlayLevel: packArray(state.overlayLevel),
     smudge: packArray(state.smudge),
     smudgeLevel: packArray(state.smudgeLevel),
+    revealed: packArray(state.revealed),
     pathQueue: copyPlain(state.pathQueue, 'pathQueue'),
     oreScan: copyPlain(state.oreScan, 'oreScan'),
     victory: copyPlain(state.victory, 'victory'),
@@ -455,6 +464,8 @@ export function deserialize(blob: unknown, rules: Rules): WorldState {
     oreScan,
     victory,
     buckets: createBuckets(map.w, map.h),
+    ...createVisibilityLayers(n, players.length),
+    revealed: unpackArray(Uint8Array, s.revealed, n, 'revealed'),
     players,
     actors,
     nextId: s.nextId,
@@ -463,5 +474,6 @@ export function deserialize(blob: unknown, rules: Rules): WorldState {
   };
   rebuildDerivedLayers(state, rules);
   rebuildBuckets(state);
+  rebuildVision(state, rules);
   return state;
 }

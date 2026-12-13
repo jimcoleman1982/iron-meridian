@@ -309,7 +309,8 @@ describe('MCV deploy (card 401)', () => {
     const deployed = events.find((e) => e.kind === 'deployed') as { structure: number } | undefined;
     expect(deployed).toBeDefined();
     // Card 405: player 1 owns nothing, so it is defeated on this tick too; those events are not this test's business.
-    const victory = new Set(['playerDefeated', 'gameOver']);
+    // Card 501: the yard's sight reveals cells (cellRevealed), not this test's business either.
+    const victory = new Set(['playerDefeated', 'gameOver', 'cellRevealed']);
     expect(events.map((e) => e.kind).filter((k) => !victory.has(k))).toEqual(['removed', 'structurePlaced', 'deployed']);
     const yard = getActor(world.state, deployed!.structure)!;
     expect(yard.defId).toBe('construction_yard');

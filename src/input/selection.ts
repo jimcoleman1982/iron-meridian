@@ -20,6 +20,10 @@
  * - left click on the one selected unit when it can deploy (the MCV)
  *   deploys it (card 401); so does the D key.
  *
+ * - card 501: an enemy in a cell the player has not revealed is neither
+ *   clickable nor a force-fire target; the click falls through to the
+ *   ground under it, as if nothing were there.
+ *
  * Keys (card 303): S stops the selected units, X scatters them.
  *
  * Keys: Ctrl + digit assigns the selection to that group, the digit alone
@@ -30,6 +34,7 @@ import { CELL_PX, LEPTONS_PER_CELL } from '../core/fixed';
 import type { ActorId, PlayerId } from '../core/ids';
 import type { Command } from '../sim/commands';
 import type { Actor, WorldState } from '../sim/types';
+import { actorVisibleTo } from '../sim/map/visibility';
 import { getActor } from '../sim/world';
 
 /** A left drag shorter than this (logical px, either axis) is a click. */
@@ -130,12 +135,14 @@ function under(state: WorldState, a: Actor, wx: number, wy: number): boolean {
 /**
  * The topmost other player's unit or structure under a world pixel, or
  * undefined (card 302: a simple hover test until the cursor resolver, card
- * 502). Projectiles never count.
+ * 502). Projectiles never count, nor (card 501) anything the player cannot
+ * see under the shroud (`fog`: the fogRehides flag).
  */
-export function enemyAt(state: WorldState, player: PlayerId, wx: number, wy: number): ActorId | undefined {
+export function enemyAt(state: WorldState, player: PlayerId, wx: number, wy: number, fog = false): ActorId | undefined {
   let found: ActorId | undefined;
   for (const a of state.actors) {
     if (a.owner === player || !a.health || a.projectile || a.dead) continue;
+    if (!actorVisibleTo(state, player, a, fog)) continue;
     if (under(state, a, wx, wy)) found = a.id;
   }
   return found;
@@ -143,12 +150,14 @@ export function enemyAt(state: WorldState, player: PlayerId, wx: number, wy: num
 
 /**
  * The topmost unit or structure of any owner under a world pixel (force
- * fire may target anything), or undefined. Projectiles never count.
+ * fire may target anything), or undefined. Projectiles never count. With
+ * a `player` (card 501), actors that player cannot see do not count.
  */
-export function actorAt(state: WorldState, wx: number, wy: number): ActorId | undefined {
+export function actorAt(state: WorldState, wx: number, wy: number, player?: PlayerId, fog = false): ActorId | undefined {
   let found: ActorId | undefined;
   for (const a of state.actors) {
     if (!a.health || a.projectile || a.dead) continue;
+    if (player !== undefined && !actorVisibleTo(state, player, a, fog)) continue;
     if (under(state, a, wx, wy)) found = a.id;
   }
   return found;
@@ -220,7 +229,7 @@ function modifiedClick(state: WorldState, player: PlayerId, selected: readonly A
   if (mods.ctrl) {
     const armed = armedUnits(state, player, selected);
     if (armed.length === 0) return { kind: 'none' };
-    const target = actorAt(state, wx, wy);
+    const target = actorAt(state, wx, wy, player);
     return { kind: 'order', cmd: target !== undefined ? { t: 'attack', ids: armed, target } : { t: 'attack', ids: armed, cell } };
   }
   if (mods.alt) {

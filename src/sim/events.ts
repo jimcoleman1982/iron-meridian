@@ -126,6 +126,18 @@ export type SimEvent =
    */
   | (At & { kind: 'resourceChanged'; cell: number; type: number; stage: number })
   | (At & { kind: 'enemySighted'; player: PlayerId; id: ActorId })
+  /**
+   * Cells the player revealed this tick (card 501): sight, the auto-reveal
+   * around it, or a reveal hook. One event per player per pass. The shroud
+   * and the minimap redraw just these cells and their neighbors.
+   */
+  | (At & { kind: 'cellRevealed'; player: PlayerId; cells: number[] })
+  /** Cells shrouded again for the player (card 501): Shroud Regrows, or the blackout and lost-GPS hooks. */
+  | (At & { kind: 'cellShrouded'; player: PlayerId; cells: number[] })
+  /** The player's radar came up (card 501): a finished radar structure and enough power. */
+  | (At & { kind: 'radarOnline'; player: PlayerId })
+  /** The player's radar went down (card 501): the radar structure was lost, or power dropped. */
+  | (At & { kind: 'radarOffline'; player: PlayerId })
   /** A player's power output or drain changed (card 402): placement, build-up, sale, loss, capture, or a plant's hit points. */
   | (At & { kind: 'powerChanged'; player: PlayerId; output: number; drain: number })
   | (At & { kind: 'supportPowerReady'; player: PlayerId; power: string })
@@ -201,6 +213,10 @@ export const SIM_EVENT_KINDS = [
   'silosNeeded',
   'resourceChanged',
   'enemySighted',
+  'cellRevealed',
+  'cellShrouded',
+  'radarOnline',
+  'radarOffline',
   'powerChanged',
   'supportPowerReady',
   'lowPower',

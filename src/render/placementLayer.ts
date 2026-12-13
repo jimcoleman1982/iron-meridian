@@ -15,7 +15,7 @@ import type { SpriteAtlas } from './atlas';
 import { CELL_PX } from '../core/fixed';
 import type { PlayerId } from '../core/ids';
 import type { Rules } from '../sim/rules/load';
-import type { PlaceResult } from '../sim/systems/structures';
+import type { PlaceCell } from '../sim/systems/structures';
 import type { WorldState } from '../sim/types';
 
 export const GHOST_OK = 0x30e040;
@@ -23,14 +23,20 @@ export const GHOST_BLOCKED = 0xe03020;
 /** Pixels between hatch lines. */
 export const HATCH_STEP = 4;
 
+/** A placement verdict as the ghost reads it: the sim's PlaceResult, or the shroud-aware one of src/input/placement.ts (card 501). */
+export interface GhostView {
+  readonly near: boolean;
+  readonly cells: readonly (Pick<PlaceCell, 'x' | 'y'> & { readonly verdict: string })[];
+}
+
 /** Where the ghost comes from: the placement mode in src/input/placement.ts fits. */
 export interface GhostSource {
   readonly active: boolean;
-  view(state: WorldState, rules: Rules, player: PlayerId): PlaceResult | null;
+  view(state: WorldState, rules: Rules, player: PlayerId): GhostView | null;
 }
 
 /** The cells to draw and their colors, from a placement verdict. */
-export function ghostCells(result: PlaceResult): { x: number; y: number; color: number }[] {
+export function ghostCells(result: GhostView): { x: number; y: number; color: number }[] {
   return result.cells.map((c) => ({ x: c.x, y: c.y, color: c.verdict === 'ok' && result.near ? GHOST_OK : GHOST_BLOCKED }));
 }
 

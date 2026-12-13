@@ -13,30 +13,30 @@
  * marker. A tooltip with the name and cost shows after a second's hover.
  *
  * What to draw comes from the sidebar model (src/ui/sidebarModel.ts) and
- * the world state; nothing here changes either. The map inside the radar
- * window is still the flat one-color-per-cell placeholder with the white
- * view box; card 501 adds the shroud and the real minimap.
+ * the world state; nothing here changes either. Card 501: the map inside
+ * the radar window is the minimap (src/render/radar.ts): revealed terrain
+ * in flat colors, unit and structure blips, the white view box, fit or
+ * zoomed by the Map button.
  *
  * The sidebar has its own small atlas (chrome, cameos, emblems and the
  * glyph sheet), loaded next to the game's. If it fails to load, flat
  * rectangles stand in so the game stays playable.
  */
-import { BufferImageSource, Container, Graphics, Sprite, Texture } from 'pixi.js';
-import { CELL_PX } from '../core/fixed';
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { PlayerId } from '../core/ids';
-import { RES, type GameMap } from '../sim/map/types';
+import type { GameMap } from '../sim/map/types';
 import type { Rules } from '../sim/rules/load';
 import type { WorldState } from '../sim/types';
 import { ledGlyphs } from '../ui/credits';
 import type { IconView } from '../ui/icons';
 import { CAMEO_H, CAMEO_W, CREDITS_LED, POWER_BAR, SIDEBAR_LAYOUT as L, type Column } from '../ui/layout';
 import type { RadarView, SidebarModel } from '../ui/sidebarModel';
-import { SpriteAtlas, type TileAtlas } from './atlas';
+import { SpriteAtlas } from './atlas';
 import type { SheetDef } from './atlasData';
 import { BitmapText } from './bitmapText';
 import { FACTION_RAMPS } from './houseColors';
-import { displayLand, GEM_COLOR, ORE_COLOR } from './placeholderTiles';
-import { RADAR, TACTICAL_HEIGHT, TACTICAL_WIDTH, radarCellPx } from './view';
+import { RadarMap } from './radar';
+import { TACTICAL_HEIGHT, TACTICAL_WIDTH } from './view';
 
 /** Sheet groups the sidebar draws from. */
 export const SIDEBAR_SHEET_GROUPS: readonly string[] = ['chrome', 'cameos', 'emblems', 'font'];
@@ -110,7 +110,10 @@ export class Sidebar {
   private readonly staticNoise = new Sprite();
   private readonly doors = new Sprite();
   private readonly radarFrame = new Sprite();
-  private readonly viewBox = new Graphics();
+  /** Card 501: the minimap. */
+  readonly radarMap = new RadarMap();
+  /** Camera top-left in world pixels, for the minimap's view box and zoom. */
+  private camera = { x: 0, y: 0 };
   private readonly buttons: Record<'repair' | 'sell' | 'map', Sprite> = { repair: new Sprite(), sell: new Sprite(), map: new Sprite() };
   private readonly arrows: { up: Sprite; down: Sprite }[] = [
     { up: new Sprite(), down: new Sprite() },
@@ -127,22 +130,12 @@ export class Sidebar {
   private lastRadar: RadarView = 'emblem';
   private doorsMs = -1;
   private doorsAnim: 'on' | 'off' = 'on';
-  private radar: {
-    map: GameMap;
-    atlas: TileAtlas;
-    pixels: Uint8Array;
-    source: BufferImageSource;
-    sprite: Sprite;
-    ppc: number;
-    ox: number;
-    oy: number;
-  } | null = null;
 
   constructor(art: SpriteAtlas | null) {
     this.art = art;
     this.tooltipText = new BitmapText(art, 'm5x7', 0xf0e6c8);
     const radarBg = new Graphics().rect(L.radar.window.x, L.radar.window.y, L.radar.window.w, L.radar.window.h).fill(RADAR_BG);
-    this.radarLayer.addChild(radarBg, this.emblem, this.staticNoise, this.viewBox, this.doors);
+    this.radarLayer.addChild(radarBg, this.radarMap.container, this.emblem, this.staticNoise, this.doors);
     for (let c = 0; c < 2; c++) {
       const col = L.columns[c]!;
       // Icons sliding past the ends of the column are clipped to its four slots.
@@ -236,69 +229,26 @@ export class Sidebar {
     this.fallback.rect(POWER_BAR.fillX, POWER_BAR.fillTop, POWER_BAR.fillW, POWER_BAR.fillBottom - POWER_BAR.fillTop).fill(WELL);
   }
 
-  // ---------------------------------------------------------------- radar map (placeholder until card 501)
+  // ---------------------------------------------------------------- radar map (card 501)
 
-  setMap(map: GameMap, atlas: TileAtlas): void {
-    if (this.radar) {
-      this.radar.sprite.destroy();
-      this.radar.source.destroy();
-    }
-    const { w, h } = map.bounds;
-    const ppc = radarCellPx(w, h);
-    const pixels = new Uint8Array(w * h * 4);
-    const source = new BufferImageSource({ resource: pixels, width: w, height: h, format: 'rgba8unorm', scaleMode: 'nearest' });
-    const sprite = new Sprite(new Texture({ source }));
-    const ox = RADAR.x + Math.floor((RADAR.w - w * ppc) / 2);
-    const oy = RADAR.y + Math.floor((RADAR.h - h * ppc) / 2);
-    sprite.position.set(ox, oy);
-    sprite.scale.set(ppc);
-    sprite.visible = false;
-    this.radarLayer.addChildAt(sprite, 1);
-    this.radar = { map, atlas, pixels, source, sprite, ppc, ox, oy };
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) this.paint(map.bounds.x + x, map.bounds.y + y);
-    source.update();
+  /** A new map for the minimap. */
+  setMap(map: GameMap): void {
+    this.radarMap.setMap(map);
   }
 
-  /** Repaints one radar cell. */
-  invalidateCell(x: number, y: number): void {
-    if (!this.radar) return;
-    this.paint(x, y);
-    this.radar.source.update();
+  /** The world and local player the minimap shows. */
+  attachWorld(state: WorldState, player: PlayerId, fog = false): void {
+    this.radarMap.attach(state, player, fog);
   }
 
-  /** Moves the white view box to match the camera (world pixels). */
+  /** Cells whose terrain, resources or shroud changed: the minimap repaints them. */
+  invalidateCells(cells: readonly number[]): void {
+    this.radarMap.invalidateCells(cells);
+  }
+
+  /** Follows the camera (world pixels) for the view box and the zoomed view. */
   setView(camX: number, camY: number): void {
-    const r = this.radar;
-    this.viewBox.clear();
-    if (!r || this.lastRadar !== 'online') return;
-    const b = r.map.bounds;
-    const x = r.ox + Math.round(((camX - b.x * CELL_PX) * r.ppc) / CELL_PX);
-    const y = r.oy + Math.round(((camY - b.y * CELL_PX) * r.ppc) / CELL_PX);
-    const w = Math.round((TACTICAL_WIDTH * r.ppc) / CELL_PX);
-    const h = Math.round((TACTICAL_HEIGHT * r.ppc) / CELL_PX);
-    this.viewBox.rect(x + 0.5, y + 0.5, w - 1, h - 1).stroke({ width: 1, color: 0xffffff });
-  }
-
-  private paint(x: number, y: number): void {
-    const r = this.radar;
-    if (!r) return;
-    const b = r.map.bounds;
-    const lx = x - b.x;
-    const ly = y - b.y;
-    if (lx < 0 || ly < 0 || lx >= b.w || ly >= b.h) return;
-    const cell = y * r.map.w + x;
-    const res = r.map.resType[cell] ?? 0;
-    const rgb =
-      res === RES.ore
-        ? ORE_COLOR
-        : res === RES.gems
-          ? GEM_COLOR
-          : (r.atlas.landColor[displayLand(r.map.land[cell] ?? 0, r.map.baseLand[cell] ?? 0)] ?? 0);
-    const i = (ly * b.w + lx) * 4;
-    r.pixels[i] = (rgb >> 16) & 0xff;
-    r.pixels[i + 1] = (rgb >> 8) & 0xff;
-    r.pixels[i + 2] = rgb & 0xff;
-    r.pixels[i + 3] = 255;
+    this.camera = { x: camX, y: camY };
   }
 
   // ---------------------------------------------------------------- per frame
@@ -312,6 +262,7 @@ export class Sidebar {
     this.show(this.tab, `${c}.tab`, model.moneyFlashMs > 0 && blinkOn(model.moneyFlashMs, 300) ? 'flash' : 'normal', L.x, 0);
     this.drawLed(ledGlyphs(model.credits.shown, CREDITS_LED.places));
     // Radar panel.
+    this.zoom = model.modes.mapZoom;
     this.drawRadar(model.radar, model.timeMs, dtMs);
     // Buttons.
     const held = (kind: string, key: string): boolean => {
@@ -321,7 +272,9 @@ export class Sidebar {
     const b = L.buttons;
     this.show(this.buttons.repair, `${c}.repair`, model.modes.repair || held('button', 'repair') ? 'pressed' : 'normal', b.repair.x, b.repair.y);
     this.show(this.buttons.sell, `${c}.sell`, model.modes.sell || held('button', 'sell') ? 'pressed' : 'normal', b.sell.x, b.sell.y);
-    const mapState = model.radar !== 'online' ? 'disabled' : model.modes.mapZoom || held('button', 'map') ? 'pressed' : 'normal';
+    // Card 501: the zoom is offered only where it shows more than the fit (research/06 section 2.3).
+    const zoomable = model.radar === 'online' && this.radarMap.zoomAvailable;
+    const mapState = !zoomable ? 'disabled' : model.modes.mapZoom || held('button', 'map') ? 'pressed' : 'normal';
     this.show(this.buttons.map, `${c}.map`, mapState, b.map.x, b.map.y);
     // Strips and arrows.
     for (let col = 0; col < 2; col++) {
@@ -361,6 +314,9 @@ export class Sidebar {
     for (let i = used; i < this.led.length; i++) this.led[i]!.visible = false;
   }
 
+  /** The Map button's zoom, from the model each frame. */
+  private zoom = false;
+
   private drawRadar(view: RadarView, timeMs: number, dtMs: number): void {
     if (view !== this.lastRadar) {
       // Doors close over the map going down and open over it coming up.
@@ -372,10 +328,11 @@ export class Sidebar {
     }
     const w = L.radar.window;
     const online = view === 'online';
-    if (this.radar) this.radar.sprite.visible = online;
-    this.viewBox.visible = online;
+    // The map shows while online, and stays under the doors while they close on it.
+    const mapShown = online || (this.doorsMs >= 0 && this.doorsAnim === 'off');
+    this.radarMap.update({ x: this.camera.x, y: this.camera.y, w: TACTICAL_WIDTH, h: TACTICAL_HEIGHT }, this.zoom && this.radarMap.zoomAvailable, mapShown);
     this.emblem.visible = view === 'emblem' && this.art?.has(`ui.emblem.${this.faction}.128`) === true;
-    if (view === 'static') this.show(this.staticNoise, 'ui.chrome.shared.radar_static', 'idle', w.x, w.y, Math.floor(timeMs / STATIC_FRAME_MS));
+    if (view === 'static' && !mapShown) this.show(this.staticNoise, 'ui.chrome.shared.radar_static', 'idle', w.x, w.y, Math.floor(timeMs / STATIC_FRAME_MS));
     else this.staticNoise.visible = false;
     if (this.doorsMs >= 0) {
       const step = Math.floor(this.doorsMs / DOOR_FRAME_MS);
