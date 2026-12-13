@@ -191,6 +191,26 @@ export class ActorLayer {
     this.lastFired.set(e.id, this.now());
   }
 
+  /** Card 802: soldiers coming down by parachute, by id: lift in pixels at render time `born`, falling to 0 over `ms`. */
+  private readonly drops = new Map<ActorId, { px: number; ms: number; born: number }>();
+
+  /** Card 802: draws a paratrooper lifted by `px`, falling to the ground over `ms` (the effects layer's canopy matches). */
+  noteParachute(id: ActorId, px: number, ms: number, born: number): void {
+    this.drops.set(id, { px, ms, born });
+  }
+
+  /** Pixels a parachuting soldier is drawn above the ground now (0 once down). */
+  private dropLift(id: ActorId, now: number): number {
+    const d = this.drops.get(id);
+    if (!d) return 0;
+    const t = now - d.born;
+    if (t >= d.ms) {
+      this.drops.delete(id);
+      return 0;
+    }
+    return Math.round(d.px * (1 - Math.max(0, t) / d.ms));
+  }
+
   /** Records every actor's position; call right before each sim tick. */
   capture(): void {
     const seen = new Set<ActorId>();
@@ -322,7 +342,9 @@ export class ActorLayer {
     const body = this.part(a, 'body');
     if (!body) return 0;
     const at = this.drawPosition(a.id, a.pos!.x, a.pos!.y);
-    const lift = toPx(a.pos!.height);
+    // Card 802: a paratrooper still coming down is drawn above his spot.
+    const chute = infantry ? this.dropLift(a.id, this.now()) : 0;
+    const lift = toPx(a.pos!.height) + chute;
     const x = Math.round(at.x);
     const y = Math.round(at.y - lift);
     const margin = 2 * CELL_PX;
@@ -357,7 +379,7 @@ export class ActorLayer {
     const key = sortKey(at.y, a.id);
     r.body.zIndex = key;
     const ramp = this.rampOf(a.owner);
-    let n = this.place(r.body, body.id, body.sprite, pick, x, y, ramp) ? 1 : 0;
+    let n = this.place(r.body, body.id, body.sprite, pick, x, y, ramp, chute > 0 ? { x, y: Math.round(at.y) } : { x, y }) ? 1 : 0;
     if (r.turret) {
       r.turret.visible = false;
       if (turret) {

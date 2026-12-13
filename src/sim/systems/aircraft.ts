@@ -76,8 +76,9 @@
  *
  * Out of scope here (later cards): the helicopter's map-edge entry when
  * its pad is busy (ours starts over the pad and waits in line), the
- * paradrop of cargo on an attack order (card 802), loaner aircraft (card
- * 802), aircraft repair at the service depot.
+ * paradrop of cargo on an attack order, aircraft repair at the service
+ * depot. Card 802's loaner aircraft (spy plane, cargo plane) carry a
+ * `loaner` component and fly by src/sim/systems/loaners.ts instead.
  */
 import { cellCenterLepton, clamp, distance, facingDelta, facingFromDelta, facingStep, iabs, idiv, leptonToCell, LEPTONS_PER_CELL, turnToward } from '../../core/fixed';
 import { NO_ACTOR } from '../../core/ids';
@@ -142,8 +143,8 @@ function cellCenter(w: number, cell: number): { x: number; y: number } {
   return { x: cellCenterLepton(x), y: cellCenterLepton((cell - x) / w) };
 }
 
-/** Moves an aircraft to a lepton point inside the map grid, keeping its cell and bucket in step. */
-function setPoint(world: World, a: Actor, x: number, y: number): void {
+/** Moves an aircraft to a lepton point inside the map grid, keeping its cell and bucket in step. Card 802's loaners use it too. */
+export function setPoint(world: World, a: Actor, x: number, y: number): void {
   const state = world.state;
   const map = state.map;
   const pos = a.pos!;
@@ -218,8 +219,11 @@ function flyToward(world: World, a: Actor, def: UnitRules, x: number, y: number,
   return false;
 }
 
-/** Jet steering: turn toward the point (or fly straight on when it lies inside the turning circle, off the nose), then fly forward. */
-function jetSteer(world: World, a: Actor, def: UnitRules, x: number, y: number): void {
+/**
+ * Jet steering: turn toward the point (or fly straight on when it lies inside the turning circle, off the nose), then fly forward.
+ * Card 802's loaner aircraft fly in with it.
+ */
+export function jetSteer(world: World, a: Actor, def: UnitRules, x: number, y: number): void {
   const pos = a.pos!;
   const facing = a.facing ?? 0;
   const want = facingFromDelta(x - pos.x, y - pos.y);
@@ -229,7 +233,8 @@ function jetSteer(world: World, a: Actor, def: UnitRules, x: number, y: number):
   jetForward(world, a, def);
 }
 
-function jetForward(world: World, a: Actor, def: UnitRules): void {
+/** One tick of straight flight along the facing at full speed. */
+export function jetForward(world: World, a: Actor, def: UnitRules): void {
   const s = facingStep(a.facing ?? 0, def.maxSpeed);
   setPoint(world, a, a.pos!.x + s.dx, a.pos!.y + s.dy);
 }

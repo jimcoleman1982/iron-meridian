@@ -25,6 +25,7 @@ import type {
   HarvesterState,
   Health,
   InfantryState,
+  LoanerState,
   Mission,
   Mobile,
   OreScanState,
@@ -35,6 +36,7 @@ import type {
   Projectile,
   ServiceState,
   StructureState,
+  SupportPowerState,
   VictoryState,
   Weapon,
   WorldState,
@@ -170,6 +172,16 @@ export const PLAYER_HASH_COVERAGE: { readonly [K in keyof PlayerState]-?: HashCo
   defeated: 'hashed',
   // Card 1201: the last-known enemy structures are history (a re-shroud keeps them), so they are hashed.
   knownStructures: 'hashed',
+  // Card 802: the support powers held and their charge, covered field by field (SUPPORT_POWER_HASH_COVERAGE).
+  supportPowers: 'component',
+};
+
+/** Every SupportPowerState field (card 802), all mixed in by hashWorld when the player holds any power. */
+export const SUPPORT_POWER_HASH_COVERAGE: { readonly [K in keyof SupportPowerState]-?: HashCoverage } = {
+  power: 'hashed',
+  source: 'hashed',
+  charge: 'hashed',
+  spent: 'hashed',
 };
 
 /** Every VictoryState field (card 405), all mixed in by hashWorld. */
@@ -225,6 +237,7 @@ export const ACTOR_HASH_COVERAGE: {
   readonly service: { readonly [K in keyof ServiceState]-?: HashCoverage };
   readonly air: { readonly [K in keyof AirState]-?: HashCoverage };
   readonly pad: { readonly [K in keyof PadState]-?: HashCoverage };
+  readonly loaner: { readonly [K in keyof LoanerState]-?: HashCoverage };
 } = {
   // Card 401: the def is hashed by its id string (defKey), since typeIndex is an index into one of
   // three lists (units, structures, projectiles) and so does not name a def alone.
@@ -258,6 +271,8 @@ export const ACTOR_HASH_COVERAGE: {
     pad: 'component',
     cargo: 'hashed',
     carrier: 'hashed',
+    // Card 802: a support power's loaner aircraft on its run.
+    loaner: 'component',
   },
   pos: { x: 'hashed', y: 'hashed', cell: 'hashed', spot: 'hashed', height: 'hashed' },
   health: { hp: 'hashed', max: 'hashed' },
@@ -317,6 +332,8 @@ export const ACTOR_HASH_COVERAGE: {
   air: { state: 'hashed', task: 'hashed', tx: 'hashed', ty: 'hashed', pad: 'hashed', queue: 'hashed', lz: 'hashed', timer: 'hashed' },
   // Card 801: the aircraft holding the pad and the line waiting for it.
   pad: { dock: 'hashed', queue: 'hashed' },
+  // Card 802: the power that sent the loaner, its target, phase, passengers left and jump timer.
+  loaner: { power: 'hashed', cell: 'hashed', tx: 'hashed', ty: 'hashed', phase: 'hashed', payload: 'hashed', timer: 'hashed' },
 };
 
 /** Actor fields mixed into the hash, in this order. */
@@ -383,6 +400,12 @@ const AIR_TAG = 0x801a;
 const PAD_TAG = 0x801b;
 const CARGO_TAG = 0x801c;
 const CARRIER_TAG = 0x801d;
+/** Card 802 parts, likewise mixed in only when present: a loaner aircraft, a player's support powers. */
+const LOANER_TAG = 0x802a;
+const SUPPORT_POWER_TAG = 0x802b;
+
+/** Loaner fields (card 802) mixed in after the power's def key, in this order. */
+export const LOANER_HASH_FIELDS = ['cell', 'tx', 'ty', 'phase', 'payload', 'timer'] as const satisfies readonly (keyof LoanerState)[];
 
 const defKeys = new Map<string, number>();
 
@@ -425,6 +448,8 @@ export type HashableActor = Readonly<Record<HashedActorField, number>> & {
   readonly pad?: { readonly dock: number; readonly queue: readonly number[] };
   readonly cargo?: readonly number[];
   readonly carrier?: number;
+  /** Card 802: a loaner aircraft's run; absent on everything else. */
+  readonly loaner?: Readonly<LoanerState>;
 };
 
 function hashPart<F extends string>(h: Fnv, fields: readonly F[], part: Readonly<Record<F, number>> | undefined): Fnv {
@@ -467,6 +492,8 @@ export interface HashablePlayer {
    * not empty, so worlds where nobody has seen an enemy structure hash as they did before.
    */
   readonly knownStructures?: readonly number[];
+  /** Card 802: support powers held (absent empty). Mixed in only when not empty, like knownStructures. */
+  readonly supportPowers?: readonly Readonly<SupportPowerState>[];
 }
 
 export interface HashableWorld {
@@ -556,6 +583,17 @@ export function hashWorld(w: HashableWorld): number {
       h = fnvInt(h, known.length);
       for (const v of known) h = fnvInt(h, v);
     }
+    const powers = p.supportPowers ?? [];
+    if (powers.length > 0) {
+      h = fnvInt(h, SUPPORT_POWER_TAG);
+      h = fnvInt(h, powers.length);
+      for (const sp of powers) {
+        h = fnvInt(h, defKey(sp.power));
+        h = fnvInt(h, sp.source);
+        h = fnvInt(h, sp.charge);
+        h = fnvBool(h, sp.spent);
+      }
+    }
   }
 
   h = fnvInt(h, w.actors.length);
@@ -597,6 +635,11 @@ export function hashWorld(w: HashableWorld): number {
     if (a.carrier !== undefined) {
       h = fnvInt(h, CARRIER_TAG);
       h = fnvInt(h, a.carrier);
+    }
+    if (a.loaner) {
+      h = fnvInt(h, LOANER_TAG);
+      h = fnvInt(h, defKey(a.loaner.power));
+      for (const f of LOANER_HASH_FIELDS) h = fnvInt(h, a.loaner[f]);
     }
   }
 
@@ -686,6 +729,7 @@ export function hashableActor(a: Actor): HashableActor {
     ...(a.pad ? { pad: a.pad } : {}),
     ...(a.cargo ? { cargo: a.cargo } : {}),
     ...(a.carrier !== undefined ? { carrier: a.carrier } : {}),
+    ...(a.loaner ? { loaner: a.loaner } : {}),
     ...(m
       ? {
           move: {

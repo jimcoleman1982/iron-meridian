@@ -6,7 +6,8 @@
  * nothing from input is trusted.
  *
  * Card 403 adds the production commands; card 405 sell, repair and enter;
- * card 801 unload (and the aircraft meanings of move, stop, enter and deploy).
+ * card 801 unload (and the aircraft meanings of move, stop, enter and deploy);
+ * card 802 firePower.
  */
 import type { ActorId, PlayerId } from '../core/ids';
 import type { DamageOverride } from './rules/schema';
@@ -115,6 +116,13 @@ export type Command =
    * on the nearest open ground, and lets them out one by one, first aboard first out.
    */
   | { t: 'unload'; ids: ActorId[]; cell?: number }
+  /**
+   * Fire a support power (card 802, src/sim/systems/supportPowers.ts): the player's charged power
+   * `power` at a cell (`cell`), a unit (`target`), or both (a unit then a cell), as its targeting mode
+   * asks; nothing for a power that needs no target. Refused silently when the power is not held, not
+   * charged, or the target does not fit.
+   */
+  | { t: 'firePower'; power: string; cell?: number; target?: ActorId }
   /** Stop (S key, card 303): drop the target and the move, guard where each unit stands. */
   | { t: 'stop'; ids: ActorId[] }
   /** Scatter (X key, card 303): each unit steps into a free neighboring cell. */

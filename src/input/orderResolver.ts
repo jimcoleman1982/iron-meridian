@@ -16,7 +16,9 @@
  * 3. over the sidebar: the radar cursor over the radar window while the
  *    radar is online, else the default arrow (the sidebar takes the click);
  * 4. placing a structure: placement over a legal spot, blocked otherwise;
- * 5. superweapon targeting (stubs until card 1001: the cursor only);
+ * 5. support power targeting (card 802): the power's cursor, and a left
+ *    click fires it at the cell (spy plane, paratroopers); the powers card
+ *    1002 adds (nuke, curtain, chrono) show their cursor only for now;
  * 6. repair mode: the wrench over an own structure that can be repaired,
  *    no-repair elsewhere; sell mode: the coin over an own structure that
  *    can be sold, no-sell elsewhere;
@@ -49,11 +51,13 @@ import type { Command } from '../sim/commands';
 import { actorVisibleTo, isRevealed } from '../sim/map/visibility';
 import { zoneOf } from '../sim/map/zones';
 import type { Rules } from '../sim/rules/load';
+import { canBoard } from '../sim/systems/aircraft';
 import { enterAction, type EnterAction } from '../sim/systems/capture';
 import { isHarvestable } from '../sim/systems/harvest';
 import { canRepair } from '../sim/systems/repair';
 import { canSell } from '../sim/systems/sell';
 import { deployCheck } from '../sim/systems/structures';
+import { powerImplemented, supportPowerRecord } from '../sim/systems/supportPowers';
 import { canTargetActor } from '../sim/systems/targeting';
 import { isAllied } from '../sim/systems/victory';
 import type { Actor, WorldState } from '../sim/types';
@@ -206,7 +210,8 @@ export function hoverAt(state: WorldState, player: PlayerId, wx: number, wy: num
   let own: Actor | undefined;
   let other: Actor | undefined;
   for (const a of state.actors) {
-    if (a.structure || !a.health || a.projectile || a.dead || !a.pos) continue;
+    // Card 802: a support power's loaner aircraft cannot be selected or ordered.
+    if (a.structure || !a.health || a.projectile || a.dead || !a.pos || a.loaner) continue;
     const b = hitBox(a);
     if (!b || wx < b.x0 || wx >= b.x1 || wy < b.y0 || wy >= b.y1) continue;
     if (!actorVisibleTo(state, player, a, fog)) continue;
@@ -302,11 +307,28 @@ function sellAt(state: WorldState, rules: Rules, player: PlayerId, hover: Hover)
   return a && canSell(state, rules, player, a) ? res('sell', 'sell', cmds({ t: 'sellStructure', id: a.id })) : res('noSell', 'no_sell');
 }
 
-/** Superweapon targeting (stubs: the cursor only, the click does nothing until card 1001). */
-function superweaponAt(target: SuperweaponTarget): Resolution {
-  if (target.power === 'nuke') return res('superweapon', 'target_nuke');
-  if (target.power === 'curtain') return res('superweapon', 'target_curtain');
-  return target.picked === null ? res('chronoSelect', 'chrono_select') : res('superweapon', 'target_chrono');
+/** The targeting cursor of each support power (card 502's set). */
+const POWER_CURSOR: Readonly<Record<string, CursorName>> = {
+  nuke: 'target_nuke',
+  curtain: 'target_curtain',
+  chrono: 'target_chrono',
+  spy_plane: 'target_airstrike',
+  paratroopers: 'target_para',
+  parabombs: 'target_airstrike',
+};
+
+/**
+ * Support power targeting (card 802): the power's cursor, and for a power
+ * the sim can fire, the firePower command at the hovered cell. Powers card
+ * 1002 has not built yet show their cursor only (the click does nothing).
+ */
+function superweaponAt(world: World, target: SuperweaponTarget, hover: Hover): Resolution {
+  if (target.power === 'chrono' && target.picked === null) return res('chronoSelect', 'chrono_select');
+  const cursor = POWER_CURSOR[target.power] ?? 'target_airstrike';
+  if (!powerImplemented(target.power) || hover.kind === 'off') return res('superweapon', cursor);
+  const mode = supportPowerRecord(world.rules, target.power)?.targeting;
+  if (mode !== 'cell') return res('superweapon', cursor);
+  return res('superweapon', cursor, cmds({ t: 'firePower', power: target.power, cell: hover.cell }));
 }
 
 const ENTER_RESULT: Record<Exclude<EnterAction, 'none'>, { action: ActionKind; cursor: CursorName }> = {
@@ -376,7 +398,7 @@ export function resolveWorld(ctx: ResolveContext, wx: number, wy: number, mods: 
   }
   const hover = hoverAt(state, player, wx, wy, fogOf(rules));
   if (hover.kind === 'off') return res('none', 'default');
-  if (ctx.modes.target) return superweaponAt(ctx.modes.target);
+  if (ctx.modes.target) return superweaponAt(world, ctx.modes.target, hover);
   if (ctx.modes.repair) return repairAt(state, rules, player, hover);
   if (ctx.modes.sell) return sellAt(state, rules, player, hover);
 
@@ -394,6 +416,12 @@ export function resolveWorld(ctx: ResolveContext, wx: number, wy: number, mods: 
   }
 
   if (hover.kind === 'unit' && hover.own && target) {
+    // Card 801's transport, wired for its live check (card 802): selected infantry board it; a loaded one clicked alone unloads.
+    if (!mods.shift && target.cargo) {
+      const boarders = sel.own.filter((a) => a.id !== target.id && canBoard(world, a, target));
+      if (boarders.length > 0) return res('enter', 'enter', cmds({ t: 'enter', ids: idsOf(boarders), target: target.id }));
+      if (ctx.selection.length === 1 && ctx.selection[0] === target.id && target.cargo.length > 0) return res('deploy', 'deploy', cmds({ t: 'unload', ids: [target.id] }));
+    }
     const only = ctx.selection.length === 1 && ctx.selection[0] === target.id;
     if (only && !mods.shift && rules.unitById[target.defId]?.deploysTo !== undefined) {
       const d = deployAt(state, rules, player, target);

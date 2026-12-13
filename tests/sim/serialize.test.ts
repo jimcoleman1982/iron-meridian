@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ACTOR_HASH_COVERAGE, hashWorldState, MAP_HASH_COVERAGE, PLAYER_HASH_COVERAGE, STATE_HASH_COVERAGE } from '../../src/sim/hash';
+import { spawnLoaner } from '../../src/sim/systems/loaners';
 import { defaultRules } from '../../src/sim/rules/load';
 import { deserialize, packArray, SaveError, serialize, unpackArray, type SaveBlob } from '../../src/sim/serialize';
 import { applyDamage } from '../../src/sim/systems/damage';
@@ -329,6 +330,12 @@ describe('hash coverage', () => {
     const airIndices = [padActor, heliActor, tranActor, rifleActor].map((a) => base801.state.actors.indexOf(a));
     const airText = JSON.stringify(serialize(base801.state, rules));
     coverActors(() => deserialize(JSON.parse(airText), rules), airIndices, covered, wanted);
+    // Card 802: a cargo plane on a paratrooper run (the loaner component).
+    const base802 = replayWorld(golden.map, golden.seed);
+    const plane = spawnLoaner(base802, 0, 'cargo_plane', 'paratroopers', 20 * w + 30, undefined, 5)!;
+    plane.loaner!.timer = 2;
+    const loanerText = JSON.stringify(serialize(base802.state, rules));
+    coverActors(() => deserialize(JSON.parse(loanerText), rules), [base802.state.actors.indexOf(plane)], covered, wanted);
     expect([...covered].sort()).toEqual([...wanted].sort());
   });
 });

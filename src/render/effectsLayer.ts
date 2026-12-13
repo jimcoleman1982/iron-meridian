@@ -18,6 +18,11 @@
  *   actor layer).
  * - Structures at or below the yellow health threshold (50%) puff
  *   `fx.smoke_puff` from a random point of the footprint now and then.
+ * - Card 802: `paradropped` (and card 801's parachuting pilot,
+ *   `survivorSpawned` with `parachute`): `fx.parachute` sways down onto
+ *   the soldier's landing spot over PARACHUTE_MS from the plane's height,
+ *   and the actor layer lifts the soldier the same way (noteParachute), so
+ *   the canopy rides on him all the way down.
  */
 import { Container, Sprite } from 'pixi.js';
 import { CELL_PX, LEPTONS_PER_CELL } from '../core/fixed';
@@ -37,7 +42,14 @@ import { animMs, deathExplosion, firstKnown, infantryDeathFx, impactFx, muzzleTy
 export interface EffectsView {
   drawPosition(id: ActorId, x: number, y: number): { x: number; y: number };
   readonly blend: number;
+  /** Card 802: draw this soldier lifted by `px`, falling to the ground over `ms` from render time `born`. */
+  noteParachute?(id: ActorId, px: number, ms: number, born: number): void;
 }
+
+/** How long a parachute takes to come down, in ms (ours, cosmetic). */
+export const PARACHUTE_MS = 1400;
+/** The least height a parachute falls from, in pixels, so a drop always reads. */
+const PARACHUTE_MIN_FALL = 30;
 
 /** Cosmetic random numbers (mulberry32): effect jitter only, never the sim. */
 export class CosmeticRng {
@@ -78,6 +90,8 @@ interface Effect {
   facing: number;
   /** A stretched, turned sprite (the arc bolt): its end point. */
   to?: { x: number; y: number };
+  /** Card 802: pixels above (x, y) at the start, falling to 0 at the end (a parachute). */
+  fall?: number;
 }
 
 const toPx = (l: number): number => (l * CELL_PX) / LEPTONS_PER_CELL;
@@ -117,7 +131,7 @@ export class EffectsLayer {
   }
 
   /** Starts an effect, unless the atlas lacks it. `delayMs` staggers it. */
-  spawn(id: string, x: number, y: number, opts: { facing?: number; delayMs?: number; ms?: number; anim?: string; to?: { x: number; y: number } } = {}): void {
+  spawn(id: string, x: number, y: number, opts: { facing?: number; delayMs?: number; ms?: number; anim?: string; to?: { x: number; y: number }; fall?: number } = {}): void {
     const sprite = this.art?.sprite(id);
     if (!sprite || !this.art?.has(id)) return;
     const anim = opts.anim ?? 'idle';
@@ -125,6 +139,7 @@ export class EffectsLayer {
     if (ms <= 0) return;
     const e: Effect = { id, anim, x, y, born: this.now() + (opts.delayMs ?? 0), ms, facing: opts.facing ?? 0 };
     if (opts.to) e.to = opts.to;
+    if (opts.fall) e.fall = opts.fall;
     this.effects.push(e);
   }
 
@@ -133,6 +148,18 @@ export class EffectsLayer {
     if (e.kind === 'fired') this.fired(e);
     else if (e.kind === 'impact') this.impact(e);
     else if (e.kind === 'destroyed') this.destroyed(e);
+    else if (e.kind === 'paradropped') this.parachute(e.id, toPx(e.height));
+    else if (e.kind === 'survivorSpawned' && e.parachute) this.parachute(e.id, 0);
+  }
+
+  /** Card 802: a soldier coming down under a canopy onto where he stands now. */
+  private parachute(id: ActorId, heightPx: number): void {
+    const a = getActor(this.state, id);
+    if (!a?.pos || !this.art?.has('fx.parachute')) return;
+    const fall = Math.max(PARACHUTE_MIN_FALL, Math.round(heightPx));
+    const born = this.now();
+    this.spawn('fx.parachute', toPx(a.pos.x), toPx(a.pos.y) - 6, { anim: 'sway', ms: PARACHUTE_MS, fall });
+    this.view.noteParachute?.(id, fall, PARACHUTE_MS, born);
   }
 
   private fired(e: SimEventOf<'fired'>): void {
@@ -287,7 +314,8 @@ export class EffectsLayer {
         s.pivot.set(0, 0);
         s.rotation = 0;
         s.scale.set(1, 1);
-        s.position.set(Math.round(e.x) + f.dx, Math.round(e.y) + f.dy);
+        const lift = e.fall ? Math.round(e.fall * (1 - elapsed / e.ms)) : 0;
+        s.position.set(Math.round(e.x) + f.dx, Math.round(e.y) - lift + f.dy);
       }
     }
     this.effects.length = kept;

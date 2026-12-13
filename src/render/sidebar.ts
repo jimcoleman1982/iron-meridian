@@ -30,7 +30,9 @@ import type { WorldState } from '../sim/types';
 import { ledGlyphs } from '../ui/credits';
 import type { IconView } from '../ui/icons';
 import { CAMEO_H, CAMEO_W, CREDITS_LED, POWER_BAR, SIDEBAR_LAYOUT as L, type Column } from '../ui/layout';
+import { isPowerId, powerName, powerOf, powerTooltip, powerView } from '../ui/powers';
 import type { RadarView, SidebarModel } from '../ui/sidebarModel';
+import { heldPower, supportPowerRecord } from '../sim/systems/supportPowers';
 import { SpriteAtlas } from './atlas';
 import type { SheetDef } from './atlasData';
 import { BitmapText } from './bitmapText';
@@ -91,6 +93,8 @@ interface IconSprites {
   dark: Sprite;
   /** Flat stand-in when there is no cameo sprite. */
   stand: Graphics;
+  /** Card 802: the dark band behind a support power's name. */
+  band: Graphics;
   name: BitmapText;
   shownId: string;
 }
@@ -293,7 +297,7 @@ export class Sidebar {
     } else this.fill.visible = false;
     this.show(this.marker, 'ui.chrome.shared.power_marker', 'idle', POWER_BAR.x, POWER_BAR.fillBottom - model.powerMarker.value);
     // Tooltip.
-    this.drawTooltip(model, rules);
+    this.drawTooltip(model, rules, state);
   }
 
   private drawLed(glyphs: string[]): void {
@@ -351,10 +355,20 @@ export class Sidebar {
     let icon = pool[i];
     if (!icon) {
       const root = new Container();
-      icon = { root, cameo: new Sprite(), clock: new Sprite(), label: new Sprite(), dark: new Sprite(), stand: new Graphics(), name: new BitmapText(this.art, 'm5x7', 0xffffff), shownId: '' };
+      icon = {
+        root,
+        cameo: new Sprite(),
+        clock: new Sprite(),
+        label: new Sprite(),
+        dark: new Sprite(),
+        stand: new Graphics(),
+        band: new Graphics(),
+        name: new BitmapText(this.art, 'm5x7', 0xffffff),
+        shownId: '',
+      };
       icon.name.wrapWidth = CAMEO_W - 4;
       icon.name.container.position.set(2, 2);
-      root.addChild(icon.stand, icon.cameo, icon.name.container, icon.clock, icon.label, icon.dark);
+      root.addChild(icon.stand, icon.cameo, icon.band, icon.name.container, icon.clock, icon.label, icon.dark);
       pool.push(icon);
       this.columns[col]!.addChild(root);
     }
@@ -370,8 +384,13 @@ export class Sidebar {
       const icon = this.iconSprites(col, i);
       icon.root.visible = true;
       icon.root.position.set(x0, y0 + v.y);
+      if (isPowerId(v.id)) {
+        this.drawPowerIcon(icon, v.id, model, state, rules);
+        return;
+      }
       if (icon.shownId !== v.id) {
         icon.shownId = v.id;
+        icon.band.clear();
         const hasCameo = this.show(icon.cameo, `cameo.${this.faction}.${v.id}`, 'idle', 0, 0, 0, this.ramp);
         // Stand-in: a colored plate with the display name, for a def without a cameo.
         icon.stand.clear();
@@ -391,18 +410,49 @@ export class Sidebar {
     for (let i = visible.length; i < pool.length; i++) pool[i]!.root.visible = false;
   }
 
-  private drawTooltip(model: SidebarModel, rules: Rules): void {
+  /**
+   * Card 802: a support power icon: the cameo of the structure that gives
+   * it with the power's name on a dark band, the charge as the clock wipe,
+   * "ready" blinking once charged, darkened when spent or refused.
+   */
+  private drawPowerIcon(icon: IconSprites, id: string, model: SidebarModel, state: WorldState, rules: Rules): void {
+    const power = powerOf(id);
+    if (icon.shownId !== id) {
+      icon.shownId = id;
+      const source = supportPowerRecord(rules, power)?.source ?? '';
+      const factions = [this.faction, 'directorate', 'concord'];
+      const art = this.art;
+      const cameoFaction = factions.find((f) => art?.has(`cameo.${f}.${source}`)) ?? this.faction;
+      const hasCameo = this.show(icon.cameo, `cameo.${cameoFaction}.${source}`, 'idle', 0, 0, 0, this.ramp);
+      icon.stand.clear();
+      if (!hasCameo) icon.stand.rect(0, 0, CAMEO_W, CAMEO_H).fill(0x4a3a2a);
+      icon.name.setText(powerName(power).toUpperCase());
+      icon.band.clear().rect(0, 0, CAMEO_W, icon.name.height + 3).fill({ color: 0x000000, alpha: 0.6 });
+    }
+    const sp = heldPower(state.players[model.player], power);
+    const view = powerView(rules, sp);
+    const refused = model.refusedFlash(id);
+    if (view.step >= 0) this.show(icon.clock, 'ui.chrome.shared.clock', 'wipe', 0, 0, view.step);
+    else icon.clock.visible = false;
+    if (view.ready && blinkOn(model.timeMs, 500)) this.show(icon.label, 'ui.chrome.shared.ready', 'idle', 0, 0);
+    else icon.label.visible = false;
+    if (view.spent || (refused > 0 && blinkOn(refused, 200))) this.show(icon.dark, 'ui.chrome.shared.dark', 'idle', 0, 0);
+    else icon.dark.visible = false;
+  }
+
+  private drawTooltip(model: SidebarModel, rules: Rules, state: WorldState): void {
     const tip = model.tooltip();
     if (!tip) {
       this.tooltip.visible = false;
       return;
     }
+    const sp = isPowerId(tip.id) ? heldPower(state.players[model.player], powerOf(tip.id)) : undefined;
     const def = rules.unitById[tip.id] ?? rules.structureById[tip.id];
-    if (!def) {
+    if (!def && !sp) {
       this.tooltip.visible = false;
       return;
     }
-    this.tooltipText.setText(`${displayName(rules, tip.id, this.faction)}  $${def.cost}`);
+    this.tooltipText.setText(sp ? powerTooltip(rules, sp) : `${displayName(rules, tip.id, this.faction)}  $${def!.cost}`);
     const w = this.tooltipText.width + 6;
     const h = this.tooltipText.height + 2;
     const col = L.columns[tip.column]!;

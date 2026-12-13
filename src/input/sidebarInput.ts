@@ -18,6 +18,8 @@ import { categoryOf } from '../sim/systems/techTree';
 import type { WorldState } from '../sim/types';
 import { iconLeftClick, iconRightClick, type IconAction } from '../ui/icons';
 import { inSidebar, sidebarHit } from '../ui/layout';
+import { isPowerId, powerLeftClick, powerOf } from '../ui/powers';
+import { heldPower } from '../sim/systems/supportPowers';
 import type { SidebarModel } from '../ui/sidebarModel';
 
 /** The game as the sidebar sees it: the world to read and the local player's order channel. */
@@ -31,6 +33,8 @@ export interface SidebarGame {
 export interface PlacementStarter {
   readonly active: boolean;
   start(defId: string): void;
+  /** Card 802: leaves placement (a support power's targeting replaces it). */
+  cancel?(): void;
 }
 
 /** What the mouse router needs from the sidebar. */
@@ -111,6 +115,10 @@ export class SidebarInput implements SidebarPointer {
     const id = this.model.strips[column].idAtSlot(slot);
     if (!id) return;
     const { state, rules } = this.game.world;
+    if (isPowerId(id)) {
+      if (which === 'left') this.powerClick(id);
+      return;
+    }
     const category = categoryOf(rules, id);
     if (!category) return;
     const view = this.model.iconView(state, rules, id);
@@ -133,5 +141,30 @@ export class SidebarInput implements SidebarPointer {
         break;
     }
     this.onAction?.(action, id);
+  }
+
+  /**
+   * Card 802: a left click on a support power icon. A ready power that
+   * needs a target starts targeting (repair, sell and placement end); one
+   * that needs none fires at once; a charging one is refused.
+   */
+  private powerClick(id: string): void {
+    const { state, rules } = this.game.world;
+    const action = powerLeftClick(rules, heldPower(state.players[this.game.localPlayer], powerOf(id)));
+    switch (action.kind) {
+      case 'target':
+        this.model.modes.repair = false;
+        this.model.modes.sell = false;
+        this.model.modes.target = action.target;
+        if (this.placement?.active) this.placement.cancel?.();
+        break;
+      case 'command':
+        this.game.issue(action.cmd);
+        break;
+      case 'refused':
+        this.model.flashRefused(id);
+        this.onRefused?.(id, 'unavailable');
+        break;
+    }
   }
 }

@@ -22,6 +22,7 @@ import { haltMove, isInfantry, orderMove } from './movement';
 import { toggleRepairCommand } from './repair';
 import { sellCommand } from './sell';
 import { spawnUnit } from './spawn';
+import { firePowerCommand } from './supportPowers';
 import { deployCommand, placeStructureCommand, spawnStructure } from './structures';
 import { placementInShroud } from './vision';
 
@@ -373,6 +374,10 @@ export function executeCommand(world: World, sc: ScheduledCommand): void {
       break;
     case 'enter':
       enter(world, sc.player, cmd);
+      break;
+    case 'firePower':
+      // Card 802: support powers.
+      firePowerCommand(world, sc.player, cmd);
       break;
   }
 }

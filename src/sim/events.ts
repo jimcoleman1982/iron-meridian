@@ -144,7 +144,20 @@ export type SimEvent =
   | (At & { kind: 'radarOffline'; player: PlayerId })
   /** A player's power output or drain changed (card 402): placement, build-up, sale, loss, capture, or a plant's hit points. */
   | (At & { kind: 'powerChanged'; player: PlayerId; output: number; drain: number })
+  /** Card 802: a support power finished charging (src/sim/systems/supportPowers.ts). Once per charge. */
   | (At & { kind: 'supportPowerReady'; player: PlayerId; power: string })
+  /**
+   * Card 802: a support power fired at `cell` (-1 for none) or `target` (0 for none). `aircraft` is the
+   * loaner it sent (spy plane, cargo plane), 0 when it sent none.
+   */
+  | (At & { kind: 'supportPowerFired'; player: PlayerId; power: string; cell: number; target: ActorId; aircraft: ActorId })
+  /** Card 802: a loaner aircraft reached its target cell and acts there (the photo, the first jump). */
+  | (At & { kind: 'loanerArrived'; id: ActorId; owner: PlayerId; power: string; cell: number })
+  /**
+   * Card 802: a paratrooper jumped from loaner `from` and landed on `cell` (a `spawned` comes with it). The
+   * renderer drops it under `fx.parachute` from the plane's height (x, y: the plane's point in leptons).
+   */
+  | (At & { kind: 'paradropped'; id: ActorId; owner: PlayerId; from: ActorId; cell: number; x: number; y: number; height: number })
   /** The player dropped into low power (card 402). Fires once until powerRestored (see src/sim/systems/power.ts for the hysteresis). */
   | (At & { kind: 'lowPower'; player: PlayerId })
   /** The player has been fully powered again for powerRestoredDelayTicks after a lowPower (card 402). */
@@ -227,6 +240,9 @@ export const SIM_EVENT_KINDS = [
   'radarOffline',
   'powerChanged',
   'supportPowerReady',
+  'supportPowerFired',
+  'loanerArrived',
+  'paradropped',
   'lowPower',
   'powerRestored',
   'insufficientFunds',

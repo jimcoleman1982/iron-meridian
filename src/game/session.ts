@@ -270,6 +270,45 @@ export function createGame(map: GameMap, rules: Rules = defaultRules(), seed = D
 }
 
 /**
+ * Card 802 (and card 801's live check): air units for the dev session, as
+ * offsets from the first start (player 0) and from player 1's forward post.
+ * Player 0 gets a helipad with an attack helicopter and a transport
+ * helicopter beside it, and an airfield by its yard so both airfield
+ * support powers come up; player 1 gets an airfield with a strike jet and
+ * a SAM site at the outpost. Placed on the dev map's open ground; on other
+ * maps a spawn that does not fit is dropped by the sim.
+ */
+export const AIR_DEMO_FROM_START: readonly { def: string; dx: number; dy: number }[] = [
+  { def: 'helipad', dx: 3, dy: -9 },
+  { def: 'attack_heli_west', dx: 6, dy: -9 },
+  { def: 'transport_heli', dx: 7, dy: -8 },
+  { def: 'airfield', dx: 3, dy: 1 },
+];
+export const AIR_DEMO_FROM_OUTPOST: readonly { def: string; dx: number; dy: number }[] = [
+  { def: 'airfield', dx: 2, dy: 6 },
+  { def: 'sam_site', dx: -1, dy: 7 },
+  { def: 'fighter_heavy', dx: 3, dy: 9 },
+];
+
+/** The card 802 air demo spawns for a game made by createGame, all on tick 0 after its own (so earlier ids stay). */
+export function airDemoCommands(map: GameMap): CommandInput[] {
+  const out: CommandInput[] = [];
+  const start = map.starts[0];
+  if (!start) return out;
+  for (const s of AIR_DEMO_FROM_START) {
+    const cell = offsetCell(map, start.cell, s.dx, s.dy);
+    if (cell >= 0) out.push({ tick: 0, player: 0, cmd: { t: 'spawn', def: s.def, owner: 0, cell } });
+  }
+  const post = offsetCell(map, start.cell, OUTPOST_OFFSET.x, OUTPOST_OFFSET.y);
+  if (post < 0 || map.starts.length < 2) return out;
+  for (const s of AIR_DEMO_FROM_OUTPOST) {
+    const cell = offsetCell(map, post, s.dx, s.dy);
+    if (cell >= 0) out.push({ tick: 0, player: 1, cmd: { t: 'spawn', def: s.def, owner: 1, cell } });
+  }
+  return out;
+}
+
+/**
  * The rules the browser session plays with: the bundled content as
  * shipped, so `debugCommands` is off and every structure goes through
  * production and the sidebar (card 406). Card 401's free B key placement
@@ -291,5 +330,8 @@ export async function loadSession(url: string): Promise<Session> {
   const json: unknown = await res.json();
   const rules = devSessionRules();
   const map = loadMap(json, rules.terrain);
-  return { url, map, game: createGame(map, rules) };
+  const game = createGame(map, rules);
+  // Card 802: the air units and both airfields for the browser session (tests keep createGame's set).
+  for (const c of airDemoCommands(map)) game.enqueue(c);
+  return { url, map, game };
 }

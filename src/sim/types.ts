@@ -360,6 +360,45 @@ export interface PadState {
   queue: ActorId[];
 }
 
+/**
+ * Card 802: one support power a player holds (src/sim/systems/supportPowers.ts,
+ * research/10 section 3). The static half of the record (charge ticks,
+ * needs-power flag, source structure type, one-shot and auto-fire flags,
+ * targeting mode) comes from the content's `supportPowers` on the structure
+ * and the targeting table; only what changes in play lives here.
+ */
+export interface SupportPowerState {
+  /** Power id (SUPPORT_POWERS in src/sim/rules/schema.ts). */
+  power: string;
+  /** The lowest-id own finished structure that gives it now; 0 for none (a granted copy, later cards). */
+  source: ActorId;
+  /** Ticks charged, 0 up to the power's rechargeTicks; ready when it gets there. */
+  charge: number;
+  /** A one-shot power that has fired: it stays listed (not charging) until its source is lost. */
+  spent: boolean;
+}
+
+/**
+ * Card 802: an off-map loaner aircraft on its run (src/sim/systems/loaners.ts,
+ * research/08 section 1.3): it entered at the map edge, flies to the
+ * target, acts there, flies on off the far edge and is gone. It cannot be
+ * selected and ignores orders.
+ */
+export interface LoanerState {
+  /** The support power that sent it. */
+  power: string;
+  /** Target cell, and its center in leptons. */
+  cell: number;
+  tx: number;
+  ty: number;
+  /** LOANER_PHASE code (loaners.ts): inbound, dropping, outbound. */
+  phase: number;
+  /** Passengers still aboard (paratroopers); 0 for a spy plane. */
+  payload: number;
+  /** Ticks until the next passenger jumps. */
+  timer: number;
+}
+
 /** A queued path search (src/sim/path/pathQueue.ts). */
 export interface PathRequest {
   id: ActorId;
@@ -422,6 +461,8 @@ export interface Actor {
   cargo?: ActorId[];
   /** Card 801: the transport carrying this unit. A carried unit has no position and takes no part in play. */
   carrier?: ActorId;
+  /** Card 802: present only on a support power's loaner aircraft. */
+  loaner?: LoanerState;
 }
 
 /**
@@ -566,6 +607,13 @@ export interface PlayerState {
    * player the sim creates has it.
    */
   knownStructures?: number[];
+  /**
+   * Card 802: the support powers the player holds, in SUPPORT_POWERS order
+   * (src/sim/systems/supportPowers.ts keeps it from the owned structures
+   * every tick). Optional and created on first use, so older saves and
+   * worlds without support structures are unchanged.
+   */
+  supportPowers?: SupportPowerState[];
 }
 
 /**

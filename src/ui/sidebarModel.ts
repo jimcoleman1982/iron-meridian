@@ -16,17 +16,20 @@ import { CATEGORY, categoryOf } from '../sim/systems/techTree';
 import type { PlayerState, WorldState } from '../sim/types';
 import { CreditsRoll } from './credits';
 import { iconState, type IconView } from './icons';
+import { powerStripIds } from './powers';
+import { heldPower, powerImplemented, powerReady } from '../sim/systems/supportPowers';
 import type { Column, SidebarButton, SidebarHit } from './layout';
 import { LOW_POWER_FLASH_MS, powerBarHeight, powerColor, SpringLevel, type PowerColor } from './powerBar';
 import { Strip, stripIds } from './strip';
 
 /**
- * A superweapon waiting for its target (card 502 stubs; card 1001 starts
- * them from the power buttons). The chronosphere first picks a unit
- * (`picked` null shows the chrono select cursor), then a destination.
+ * A support power waiting for its target (card 502 stubs; card 802 starts
+ * it from a ready power icon in the right strip, src/ui/powers.ts). `power`
+ * is a support power id (SUPPORT_POWERS). The chrono shift first picks a
+ * unit (`picked` null shows the chrono select cursor), then a destination.
  */
 export interface SuperweaponTarget {
-  power: 'nuke' | 'curtain' | 'chrono';
+  power: string;
   picked: number | null;
 }
 
@@ -113,7 +116,14 @@ export class SidebarModel {
     if (!p) return;
     const [left, right] = stripIds(rules, p);
     this.strips[0].setIds(left);
-    this.strips[1].setIds(right);
+    // Card 802: the support powers head the right column, as in the original.
+    this.strips[1].setIds([...powerStripIds(p), ...right]);
+    // Targeting ends once the power is no longer ready (it fired, or its source was lost).
+    const target = this.modes.target;
+    if (target && powerImplemented(target.power)) {
+      const sp = heldPower(p, target.power);
+      if (!sp || !powerReady(rules, sp)) this.modes.target = null;
+    }
     // Credits: one roll step per game tick; a new game or a load (tick going back) snaps.
     const funds = availableFunds(p);
     if (this.lastTick < 0 || state.tick < this.lastTick) this.credits.snap(funds);

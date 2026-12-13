@@ -309,3 +309,27 @@ export function revealMap(world: World, player: PlayerId): void {
   for (let c = 0; c < state.revealed.length; c++) batch.reveal(c, 1 << player);
   finish(world, batch);
 }
+
+/**
+ * Card 802: the spy plane's photo. Reveals a disc of `r` cells around a
+ * cell for a player and its allies, once (reveal is permanent, as in the
+ * original), with the auto-reveal and the cellRevealed event.
+ */
+export function revealDisc(world: World, player: PlayerId, cell: number, r: number): void {
+  const state = world.state;
+  if (player < 0 || player >= MAX_SHROUD_PLAYERS || cell < 0 || cell >= state.revealed.length || r <= 0) return;
+  const w = state.map.w;
+  const h = state.map.h;
+  const cx = cell % w;
+  const cy = (cell - cx) / w;
+  const mask = revealMask(state, player);
+  const d = discOf(r);
+  const batch = new RevealBatch(state);
+  for (let i = 0; i < d.dx.length; i++) {
+    const x = cx + d.dx[i]!;
+    const y = cy + d.dy[i]!;
+    if (x < 0 || y < 0 || x >= w || y >= h) continue;
+    batch.reveal(y * w + x, mask);
+  }
+  finish(world, batch);
+}

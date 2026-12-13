@@ -21,6 +21,8 @@ import { updateProjectile } from './systems/projectiles';
 import { updatePower } from './systems/power';
 import { updateProduction } from './systems/production';
 import { updateStructure } from './systems/structures';
+import { updateLoaner } from './systems/loaners';
+import { updateSupportPowers } from './systems/supportPowers';
 import { updateVictory } from './systems/victory';
 import { radarEvents, radarSnapshot, updateVision } from './systems/vision';
 import { updateWeapon } from './systems/weapons';
@@ -67,6 +69,11 @@ function objectsPhase(world: World): void {
     }
     // Card 801: a carried passenger takes no part in play; an aircraft flies by its own system.
     if (a.carrier !== undefined) continue;
+    // Card 802: a support power's loaner flies its run and nothing else.
+    if (a.loaner) {
+      updateLoaner(world, a);
+      continue;
+    }
     if (a.air) {
       updateAircraft(world, a);
       continue;
@@ -104,6 +111,8 @@ function housesPhase(world: World): void {
   radarEvents(world, radarBefore);
   // Card 404: storage from the refineries and silos; stored ore above it is lost.
   updateStorage(world);
+  // Card 802: support powers follow the owned structures, charge (paused in low power when they need it) and auto-fire.
+  updateSupportPowers(world);
 }
 
 /**
