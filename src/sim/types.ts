@@ -79,9 +79,10 @@ export interface Mobile {
 }
 
 /**
- * The weapon state of an armed unit (card 302). The weapons themselves
- * (primary, secondary, range, rate of fire, burst) are read from the def;
- * only what changes in play lives here.
+ * The weapon state of an armed unit (card 302) or armed structure, a
+ * defense (card 407). The weapons themselves (a unit's primary and
+ * secondary, a structure's `weapons` list, range, rate of fire, burst) are
+ * read from the def; only what changes in play lives here.
  */
 export interface Weapon {
   /** Ticks until the next shot may fire; 0 when ready. */
@@ -97,6 +98,12 @@ export interface Weapon {
   reload: number;
   /** Ticks left before a unit that must stop to fire may fire after halting. */
   setup: number;
+  /**
+   * Card 407: ticks charged toward the next shot of a charging weapon (the
+   * arc tower's `chargeTicks`), 0 when not charging. Every weapon the sim
+   * creates has it; optional only so older plain-data callers still type.
+   */
+  charge?: number;
 }
 
 /**
@@ -324,11 +331,17 @@ export interface Actor {
   facing?: number;
   health?: Health;
   mobile?: Mobile;
-  /** Turret facing, 0..255, for units whose def has a turret (card 302). */
+  /**
+   * Turret facing, 0..255, for units whose def has a turret (card 302) and
+   * for turreted defenses, structures whose def sets `turretRot` (card 407).
+   */
   turretFacing?: number;
-  /** Armed units (card 302). */
+  /** Armed units (card 302) and armed structures (card 407). */
   weapon?: Weapon;
-  /** The unit's mission (card 303); every unit has one. */
+  /**
+   * The unit's mission (card 303); every unit has one. Card 407: armed
+   * structures carry one too (Guard, Attack or Sleep).
+   */
   mission?: Mission;
   /** Fear and prone, for infantry only (card 303). */
   infantry?: InfantryState;
@@ -530,8 +543,9 @@ export interface WorldState {
   victory: VictoryState;
   /**
    * Spatial buckets (card 303, research/04 section 7): for each 8 x 8 cell
-   * block, row-major, the ids of the units whose `pos.cell` lies in it, in
-   * ascending order. Projectiles are not listed. Kept up to date by spawn,
+   * block, row-major, the ids of the units and structures whose `pos.cell`
+   * lies in it, in ascending order (a structure by its center cell).
+   * Projectiles are not listed. Kept up to date by spawn, placement,
    * movement and removal, and rebuilt from the actors on load
    * (src/sim/spatial.ts).
    */

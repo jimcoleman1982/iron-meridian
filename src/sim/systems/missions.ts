@@ -33,13 +33,32 @@
  *
  * Target choice (best target) is in targeting.ts.
  *
+ * Defenses (card 407, research/03 section 5 and research/02 section 4.1):
+ * an armed structure carries a mission too and runs `defenseTick` instead
+ * of the unit logic. It knows three missions: Guard (the default; any
+ * other mission ordered on it is read as Guard), Attack (a player's order
+ * on a target or cell) and Sleep (does nothing). It acts only while
+ * finished (idle). It never moves, so it keeps a target only while that
+ * target stays inside its weapon range and passes the targeting rules
+ * (an Attack order may force fire), and drops it otherwise; an Attack with
+ * nothing left becomes Guard. A guarding defense with no target scans on
+ * the Guard mission's scan ticks (rules.json `missions.guard.scanTicks`,
+ * 45: the original runs its buildings' Guard mission at the same rate),
+ * phased by id like a unit, for the best target within its longest
+ * weapon range (scanNearby: highest value over distance, so the closest
+ * unless a farther one is worth more in proportion). A powered defense in
+ * a low power house drops its target and finds none (canTargetActor),
+ * then picks one up again on its first scan after power returns.
+ *
  * Damage reactions (`onDamaged`, called by applyDamage):
  * - infantry get scared (fear, then prone; see updateFear),
  * - retaliation: a unit whose mission allows it turns on a non-allied
  *   attacker that is not a dog and that its primary weapon can hurt. An AI
  *   unit does so even out of range and chases (it first keeps a bigger
  *   current target half the time); a human player's unit only with the
- *   `playerReturnFire` flag, and then only when the attacker is in range,
+ *   `playerReturnFire` flag, and then only when the attacker is in range.
+ *   A defense (card 407) answers by the same rule, but only an attacker
+ *   inside its weapon range, since it cannot chase,
  * - scatter: a unit that does not answer, has nothing to do and whose
  *   mission allows it steps to a free neighboring cell (AI units, or human
  *   ones with `playerScatter`). So grenades and blasts scatter the AI's
@@ -57,9 +76,9 @@ import { engineerEnter, enterAction } from './capture';
 import { updateHarvest } from './harvest';
 import { canEnter, haltMove, orderMove } from './movement';
 import { dockAtDepot, updateService } from './repair';
-import { nextToStructure } from './structures';
+import { nextToStructure, STRUCTURE_STATE } from './structures';
 import { canAutoTarget, canTargetActor, isAlly, longestRange, scanMap, scanNearby, targetValue } from './targeting';
-import { canHitLayer, chooseWeapon, clearTarget, targetLayer } from './weapons';
+import { canHitLayer, chooseWeapon, clearTarget, targetLayer, weaponSlots } from './weapons';
 
 const PERCENT = 100;
 
@@ -215,11 +234,13 @@ function mayRetaliate(world: World, v: Actor, source: Actor, ai: boolean): boole
   if (!rules.missions[m.kind]?.retaliate) return false;
   if (!ai && !rules.flags.playerReturnFire) return false;
   const def = rules.unitById[v.defId];
-  if (!def || !v.weapon || def.locomotor === 'fixedwing') return false;
+  if (!v.weapon || def?.locomotor === 'fixedwing') return false;
+  // Card 407: a defense answers only while finished.
+  if (!def && v.structure?.state !== STRUCTURE_STATE.idle) return false;
   if (isAlly(world.state, v.owner, source.owner)) return false;
   // Dogs must be fought through normal target scans.
   if (rules.unitById[source.defId]?.infantry?.isCanine) return false;
-  const primary = def.primary ? rules.weaponById[def.primary] : undefined;
+  const primary = weaponSlots(world, v)[0];
   if (!primary || primary.damage <= 0) return false;
   if ((rules.warheadById[primary.warhead]?.versus[armorOf(rules, source)] ?? 0) === 0) return false;
   if (!canHitLayer(world, primary, targetLayer(world, source))) return false;
@@ -239,7 +260,8 @@ function retaliate(world: World, v: Actor, source: Actor, ai: boolean): void {
   const d = distance(source.pos!.x - pos.x, source.pos!.y - pos.y);
   const w = chooseWeapon(world, v, source, d);
   const inRange = w !== null && d <= w.rangeLeptons;
-  if (!inRange && !ai) return;
+  // A human player's unit answers only from where it is; a defense (card 407) can never chase.
+  if (!inRange && (!ai || !v.mobile)) return;
   if (m.kind === MISSION.sticky || m.kind === MISSION.attack || inRange) {
     // Answer from here: Sticky never moves, an attacker just changes target.
     m.target = source.id;
@@ -404,16 +426,57 @@ function enterStructureTick(world: World, a: Actor, m: Mission, t: Actor): void 
   m.goal = t.pos!.cell;
 }
 
+/** Is the target inside the range of the weapon the shooter would use on it? */
+function inWeaponRange(world: World, a: Actor, t: Actor): boolean {
+  const d = distance(t.pos!.x - a.pos!.x, t.pos!.y - a.pos!.y);
+  const w = chooseWeapon(world, a, t, d);
+  return w !== null && d <= w.rangeLeptons;
+}
+
+/** Card 407: one tick of an armed structure's mission (see the file header). */
+function defenseTick(world: World, a: Actor, m: Mission): void {
+  const pos = a.pos!;
+  if (a.structure!.state !== STRUCTURE_STATE.idle || m.kind === MISSION.sleep) {
+    clearTarget(m);
+    return;
+  }
+  if (m.kind !== MISSION.attack && m.kind !== MISSION.guard) {
+    m.kind = MISSION.guard;
+    m.home = pos.cell;
+  }
+  if (m.target !== NO_ACTOR) {
+    const t = getActor(world.state, m.target);
+    const ok = t !== undefined && (m.kind === MISSION.attack ? canTargetActor(world, a, t, true) : canAutoTarget(world, a, t)) && inWeaponRange(world, a, t);
+    if (!ok) clearTarget(m);
+  } else if (m.cell >= 0) {
+    // Force fire on a cell: kept while a weapon that can hit the ground reaches it.
+    const w = chooseWeapon(world, a, undefined, 0);
+    if (!w || distanceToCell(world, m.cell, pos.x, pos.y) > w.rangeLeptons) clearTarget(m);
+  }
+  if (m.kind === MISSION.attack && m.target === NO_ACTOR && m.cell < 0) {
+    m.kind = MISSION.guard;
+    m.home = pos.cell;
+  }
+  if (m.kind === MISSION.guard && m.target === NO_ACTOR && a.weapon && isScanTick(world, a)) {
+    const id = scanNearby(world, a, pos.x, pos.y, longestRange(world, a), true);
+    if (id !== NO_ACTOR) m.target = id;
+  }
+}
+
 /**
  * One tick of a unit's mission, before its weapon and its movement: infantry
  * fear, then dropping a target it may no longer shoot, then the mission's
- * own logic.
+ * own logic. An armed structure runs defenseTick instead (card 407).
  */
 export function updateMission(world: World, a: Actor): void {
   if (a.infantry) updateFear(world, a);
   const m = a.mission;
   const pos = a.pos;
   if (!m || !pos) return;
+  if (a.structure) {
+    defenseTick(world, a, m);
+    return;
+  }
   if (m.target !== NO_ACTOR && shoots(m.kind)) {
     const t = getActor(world.state, m.target);
     // An ordered attack may be force fire (an ally, a spy); anything picked by the unit must pass the auto-acquire rules.

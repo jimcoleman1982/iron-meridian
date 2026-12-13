@@ -1,12 +1,16 @@
 /**
  * Spatial buckets for range scans (card 303, research/04 section 7). The
  * map is cut into blocks of 8 x 8 cells; each block lists the ids of the
- * units whose `pos.cell` lies in it, in ascending id order. A range scan
- * visits only the blocks its circle overlaps instead of every actor.
+ * units and structures whose `pos.cell` lies in it, in ascending id order.
+ * A range scan visits only the blocks its circle overlaps instead of every
+ * actor. Card 407: a structure is listed once, by its center cell (set by
+ * createStructure), so units find defenses and defenses find units through
+ * the same scan.
  *
  * The lists are kept up to date where a unit's cell changes: spawn
- * (orders.ts), the end of a movement step (movement.ts) and removal of
- * the dead (damage.ts). Projectiles are never listed. The lists follow
+ * (orders.ts), structure placement (structures.ts), the end of a movement
+ * step (movement.ts) and removal of the dead (damage.ts). Projectiles are
+ * never listed. The lists follow
  * from the actors' positions alone, so they are not saved or hashed:
  * `rebuildBuckets` makes them again after a load, and a test checks the
  * live lists always equal a fresh rebuild.
@@ -37,7 +41,7 @@ export function bucketOfCell(state: WorldState, cell: number): number {
   return (y >> BUCKET_SHIFT) * bucketColumns(w) + (x >> BUCKET_SHIFT);
 }
 
-/** True for actors the buckets list: units with a position (not projectiles). */
+/** True for actors the buckets list: units and structures with a position (not projectiles). */
 export function inBuckets(a: Actor): boolean {
   return a.pos !== undefined && a.projectile === undefined;
 }

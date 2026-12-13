@@ -41,6 +41,16 @@ export type SimEvent =
    * actor, 0 for a shot that hit at once.
    */
   | (At & { kind: 'fired'; id: ActorId; weapon: string; x: number; y: number; barrel: number; target: ActorId; projectile: ActorId })
+  /**
+   * A charging weapon began its charge (card 407): the arc tower `id`
+   * starts charging `weapon` at `target` (0 for a cell) and fires on the
+   * charge's last tick, `ticks` ticks counting this one (so `ticks - 1`
+   * ticks later), unless the charge breaks off (target lost, out of range,
+   * power out), when it starts again with a new event. For the
+   * charge-up sound and the bolt build-up effect, and the advisor's
+   * "Arc Spire charging" line.
+   */
+  | (At & { kind: 'arcCharging'; id: ActorId; owner: PlayerId; weapon: string; target: ActorId; ticks: number })
   /** A shot landed at x, y in leptons (card 302): where a projectile burst or a hitscan shot struck. */
   | (At & { kind: 'impact'; weapon: string; source: ActorId; x: number; y: number })
   /** A produced unit left its factory (card 403): `id` is the new unit, `factory` the structure it came out of. */
@@ -169,6 +179,7 @@ export const SIM_EVENT_KINDS = [
   'removed',
   'survivorSpawned',
   'fired',
+  'arcCharging',
   'impact',
   'unitProduced',
   'structurePlaced',

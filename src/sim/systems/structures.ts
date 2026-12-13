@@ -37,6 +37,7 @@ import { NO_ACTOR, type ActorId, type PlayerId } from '../../core/ids';
 import { INFANTRY_SPOTS, markCellChanged, OVERLAY, SMUDGE } from '../map/cells';
 import { LOCO, LOCO_COUNT } from '../map/types';
 import type { Rules, StructureRules } from '../rules/load';
+import { MISSION } from '../rules/schema';
 import type { Command } from '../commands';
 import { bucketAdd, bucketRemove, inBuckets } from '../spatial';
 import type { Actor, StructureState, WorldState } from '../types';
@@ -44,10 +45,12 @@ import type { World } from '../world';
 import { addActor, getActor } from '../world';
 import { releaseOccupancy } from './damage';
 import { deliverFreeHarvester } from './harvest';
+import { newMission } from './missions';
 import { consumeReadyStructure, structureReadyInSlot } from './production';
 import { updateRepair } from './repair';
 import { updateSelling } from './sell';
 import { objectLost } from './victory';
+import { isTurretedDefense, newDefenseWeapon } from './weapons';
 
 /**
  * Structure states (`StructureState.state`). placing names a finished
@@ -283,9 +286,27 @@ export function createStructure(world: World, def: StructureRules, owner: Player
   }
   // The center cell is solid for every footprint in the content; keep the position on a solid cell regardless.
   if (state.buildingAt[actor.pos!.cell] !== actor.id && firstSolid >= 0) actor.pos!.cell = firstSolid;
+  armStructure(actor, def);
   bucketAdd(state, actor.id, actor.pos!.cell);
   world.events.push({ kind: 'structurePlaced', tick: state.tick, id: actor.id, owner, defId: def.id, cell: origin });
   return actor;
+}
+
+/**
+ * Card 407: an armed structure (a defense) gets a weapon component from its
+ * def, a Guard mission with its own cell as the guard point, and, when its
+ * def has a turret (`turretRot`), a turret facing that starts north. An
+ * unarmed structure gets nothing. The components stay with the structure
+ * through a capture, so it simply fights for its new owner: its old
+ * target, now an ally, fails the targeting rules and is dropped on the
+ * next tick.
+ */
+export function armStructure(a: Actor, def: StructureRules): void {
+  const weapon = newDefenseWeapon(def);
+  if (!weapon) return;
+  a.weapon = weapon;
+  a.mission = newMission(MISSION.guard, a.pos!.cell);
+  if (isTurretedDefense(def)) a.turretFacing = 0;
 }
 
 /**

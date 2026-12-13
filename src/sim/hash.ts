@@ -228,7 +228,7 @@ export const ACTOR_HASH_COVERAGE: {
     facing: 'hashed',
     health: 'component',
     mobile: 'component',
-    // Card 302.
+    // Card 302. Card 407: turreted defenses carry a turret facing and armed structures a weapon and a mission too.
     turretFacing: 'hashed',
     weapon: 'component',
     projectile: 'component',
@@ -261,7 +261,8 @@ export const ACTOR_HASH_COVERAGE: {
     stepLength: 'hashed',
     sub: 'hashed',
   },
-  weapon: { rearm: 'hashed', barrel: 'hashed', ammo: 'hashed', reload: 'hashed', setup: 'hashed' },
+  // Card 407: the arc tower's charge in progress (absent hashes as 0). Defenses carry the same component as units.
+  weapon: { rearm: 'hashed', barrel: 'hashed', ammo: 'hashed', reload: 'hashed', setup: 'hashed', charge: 'hashed' },
   mission: { kind: 'hashed', target: 'hashed', cell: 'hashed', home: 'hashed', goal: 'hashed', wait: 'hashed' },
   infantry: { fear: 'hashed', prone: 'hashed' },
   projectile: {
@@ -322,7 +323,7 @@ export const MOVE_HASH_FIELDS = [
 export type HashedMoveField = (typeof MOVE_HASH_FIELDS)[number];
 
 /** Weapon and projectile fields (card 302), mission and infantry fields (card 303), mixed in, in these orders, when present. */
-export const WEAPON_HASH_FIELDS = ['rearm', 'barrel', 'ammo', 'reload', 'setup'] as const satisfies readonly (keyof Weapon)[];
+export const WEAPON_HASH_FIELDS = ['rearm', 'barrel', 'ammo', 'reload', 'setup', 'charge'] as const satisfies readonly (keyof Weapon)[];
 export const MISSION_HASH_FIELDS = ['kind', 'target', 'cell', 'home', 'goal', 'wait'] as const satisfies readonly (keyof Mission)[];
 export const INFANTRY_HASH_FIELDS = ['fear', 'prone'] as const satisfies readonly (keyof InfantryState)[];
 export const PROJECTILE_HASH_FIELDS = [
@@ -595,7 +596,7 @@ export function hashableActor(a: Actor): HashableActor {
     maxHp: a.health?.max ?? 0,
     // -1 for actors without a turret.
     turretFacing: a.turretFacing ?? -1,
-    ...(a.weapon ? { weapon: a.weapon } : {}),
+    ...(a.weapon ? { weapon: { ...a.weapon, charge: a.weapon.charge ?? 0 } } : {}),
     ...(a.projectile ? { projectile: a.projectile } : {}),
     ...(a.mission ? { mission: a.mission } : {}),
     ...(a.infantry ? { infantry: { fear: a.infantry.fear, prone: a.infantry.prone ? 1 : 0 } } : {}),

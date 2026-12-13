@@ -284,10 +284,11 @@
     "warhead": "super",
     "targets": ["ground", "naval"],
     "charges": true,
+    "chargeTicks": 18,
     "tags": ["electric", "anti_armor", "defense"],
     "voiceAliases": ["arc bolt", "lightning"],
     "source": "ra1-rules",
-    "note": "Damage, rate and range are from the rules file; projectile speed is not in the research, so invisible at speed 100 is ours."
+    "note": "Damage, rate and range are from the rules file; projectile speed is not in the research, so invisible at speed 100 is ours. chargeTicks is ours (card 407): the original fires once its 9-stage charge animation completes (research/03 section 5) and the stage rate is not in the research, so 9 stages at 2 ticks each."
   },
   {
     "id": "flak_cannon",

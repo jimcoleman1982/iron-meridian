@@ -32,13 +32,39 @@
  * weapon refuses to fire inside its minimum range and the unit backs off
  * one cell at a time.
  *
+ * Defenses (card 407, research/03 section 5): an armed structure carries
+ * the same weapon component, built from its def's `weapons` list (the first
+ * is the primary, the second the secondary) and chosen per target the same
+ * way. A structure never moves. It fires only while finished (idle), never
+ * during build-up or a sale. A turreted defense (its def sets `turretRot`)
+ * turns its turret toward the target at that rate (no ROT bonus: the
+ * research gives the structure turret rates as they are) and fires only
+ * once lined up; with no target the turret stays where it points. A fixed
+ * defense (pillbox, camouflaged pillbox, flame tower, arc tower) has no
+ * facing at all and fires in any direction. The arc tower is fixed on
+ * purpose: the original's coil has no turret and zaps whatever is in range
+ * from its tip.
+ *
+ * Charging weapons (card 407): a weapon with `charges` and `chargeTicks`
+ * (the arc tower's) charges for that many ticks each time it is otherwise
+ * ready to fire (target in range, lined up, rearmed), emits `arcCharging`
+ * as the charge starts, and fires on the last tick of the charge. The
+ * charge is kept on the weapon component (`charge`) and starts again from
+ * 0 whenever the shooter is not ready on a tick: target lost or out of
+ * range, still rearming, or unpowered (research/03 section 5: the coil
+ * only charges while it has a legal target and full power).
+ *
  * Power (card 402): an armed structure whose def has `requiresPower` does
- * nothing here while its owner is in low power (structurePowered).
+ * nothing here while its owner is in low power (structurePowered): it
+ * neither turns its turret, charges nor fires (research/03 section 5).
+ * Its rearm timer still runs down, as the original's countdown timers do.
+ * Unpowered defenses (pillboxes, flame tower, gun turret, SAM site) keep
+ * firing.
  */
 import { cellCenterLepton, distance, facingFromDelta, facingTo32, iabs, idiv, turnToward } from '../../core/fixed';
 import { NO_ACTOR } from '../../core/ids';
 import { isPassable } from '../map/zones';
-import { BARREL_FACINGS, type UnitRules, type WeaponRules } from '../rules/load';
+import { BARREL_FACINGS, type StructureRules, type UnitRules, type WeaponRules } from '../rules/load';
 import { MISSION } from '../rules/schema';
 import type { Actor, Mission, Weapon } from '../types';
 import type { World } from '../world';
@@ -51,8 +77,16 @@ import { detonate, isInstant, launchProjectile, scatterAim } from './projectiles
 /** Target layers, as in the weapon schema's `targets`. */
 export type TargetLayer = 'ground' | 'air' | 'naval' | 'submerged';
 
-/** The layer an actor sits in: air for a flying aircraft, naval for vessels, else ground. */
+/** Structure state idle (STRUCTURE_STATE in structures.ts; repeated to keep this module out of an import cycle). */
+const STRUCTURE_IDLE = 2;
+
+/**
+ * The layer an actor sits in: air for a flying aircraft, naval for vessels,
+ * else ground. Every structure is ground (card 407), so only weapons that
+ * can hit the ground hurt a defense.
+ */
 export function targetLayer(world: World, a: Actor): TargetLayer {
+  if (a.structure) return 'ground';
   const def = world.rules.unitById[a.defId];
   if (def?.kind === 'aircraft' && (a.pos?.height ?? 0) > 0) return 'air';
   if (def?.kind === 'vessel') return 'naval';
@@ -68,20 +102,32 @@ export function canHitLayer(world: World, w: WeaponRules, layer: TargetLayer): b
   return p?.antiGround ?? true;
 }
 
-function weaponsOf(world: World, def: UnitRules): (WeaponRules | undefined)[] {
-  const byId = world.rules.weaponById;
-  return [def.primary ? byId[def.primary] : undefined, def.secondary ? byId[def.secondary] : undefined];
+/**
+ * The weapons an actor carries, primary then secondary: a unit's primary
+ * and secondary, or the first two of a structure's `weapons` list (card
+ * 407). Empty for anything else.
+ */
+export function weaponSlots(world: World, a: Actor): (WeaponRules | undefined)[] {
+  const rules = world.rules;
+  const byId = rules.weaponById;
+  const unit = rules.unitById[a.defId];
+  if (unit) return [unit.primary ? byId[unit.primary] : undefined, unit.secondary ? byId[unit.secondary] : undefined];
+  const s = a.structure ? rules.structureById[a.defId] : undefined;
+  if (!s || s.weapons.length === 0) return [];
+  const p = s.weapons[0];
+  const q = s.weapons[1];
+  return [p ? byId[p] : undefined, q ? byId[q] : undefined];
 }
 
 /**
- * research/02 section 4.2: the weapon a unit uses on a target actor at a
- * distance, or on a cell (target undefined: the first weapon that can hit
- * the ground). Null when nothing it carries can hurt the target.
+ * research/02 section 4.2: the weapon a unit or defense uses on a target
+ * actor at a distance, or on a cell (target undefined: the first weapon
+ * that can hit the ground). Null when nothing it carries can hurt the
+ * target.
  */
 export function chooseWeapon(world: World, shooter: Actor, target: Actor | undefined, distanceLeptons: number): WeaponRules | null {
-  const def = world.rules.unitById[shooter.defId];
-  if (!def) return null;
-  const slots = weaponsOf(world, def);
+  const slots = weaponSlots(world, shooter);
+  if (slots.length === 0) return null;
   if (!target) {
     for (const w of slots) if (w && canHitLayer(world, w, 'ground')) return w;
     return null;
@@ -108,10 +154,33 @@ export function isTwoShooter(world: World, def: UnitRules): boolean {
   return def.primary === def.secondary || (world.rules.weaponById[def.primary]?.burst ?? 1) > 1;
 }
 
+/** isTwoShooter for any armed actor: a unit, or a defense with two equal weapons (the AA gun) or a burst primary. */
+export function actorIsTwoShooter(world: World, a: Actor): boolean {
+  const [p, q] = weaponSlots(world, a);
+  if (!p) return false;
+  return p === q || p.burst > 1;
+}
+
 /** A new weapon component for a unit def, or undefined for an unarmed unit. */
 export function newWeapon(def: UnitRules): Weapon | undefined {
   if (!def.primary && !def.secondary) return undefined;
-  return { rearm: 0, barrel: 0, ammo: def.ammo, reload: 0, setup: 0 };
+  return { rearm: 0, barrel: 0, ammo: def.ammo, reload: 0, setup: 0, charge: 0 };
+}
+
+/** Card 407: a new weapon component for a structure def, or undefined for an unarmed structure. Defenses never run out of ammo. */
+export function newDefenseWeapon(def: Pick<StructureRules, 'weapons'>): Weapon | undefined {
+  if (def.weapons.length === 0) return undefined;
+  return { rearm: 0, barrel: 0, ammo: -1, reload: 0, setup: 0, charge: 0 };
+}
+
+/** Card 407: a structure def with a turret (the structure turret flag is `turretRot`). */
+export function isTurretedDefense(def: Pick<StructureRules, 'turretRot'>): boolean {
+  return def.turretRot !== undefined;
+}
+
+/** Card 407: ticks a weapon charges before each shot, 0 for a weapon that fires at once. */
+export function chargeTicksOf(w: Pick<WeaponRules, 'charges' | 'chargeTicks'>): number {
+  return w.charges ? (w.chargeTicks ?? 0) : 0;
 }
 
 /** The facing the guns point along: the turret's, else the body's. */
@@ -156,14 +225,13 @@ export function isInaccurate(world: World, shooter: Actor, w: WeaponRules, targe
 export function fireWeapon(world: World, shooter: Actor, w: WeaponRules, target: Actor | undefined, aimX: number, aimY: number): void {
   const state = world.state;
   const weapon = shooter.weapon!;
-  const def = world.rules.unitById[shooter.defId];
   const barrel = weapon.barrel;
   const from = muzzlePoint(world, shooter, barrel);
   const proj = world.rules.projectileById[w.projectile];
   const aim = isInaccurate(world, shooter, w, target)
     ? scatterAim(state.rng, world.rules.constants, from.x, from.y, aimX, aimY, proj?.arcing === true)
     : { x: aimX, y: aimY };
-  if (def && isTwoShooter(world, def)) {
+  if (actorIsTwoShooter(world, shooter)) {
     weapon.rearm = barrel === 0 ? world.rules.constants.twoShooterRearmTicks : w.rof;
     weapon.barrel = barrel ^ 1;
   } else weapon.rearm = w.rof;
@@ -225,14 +293,92 @@ function closeIn(world: World, a: Actor, order: Mission, cell: number): void {
   }
 }
 
-/** One tick of an armed unit: timers, the turret, then its mission's target. Runs after its mission and before its movement. */
+/** Where a mission's target is: the actor (with its position) or the center of the cell. Null, with the target dropped, when the actor is gone. */
+function aimOf(world: World, order: Mission): { target: Actor | undefined; x: number; y: number; cell: number } | null {
+  if (order.target !== NO_ACTOR) {
+    const target = getActor(world.state, order.target);
+    if (!target?.pos || target.dead || target.projectile) {
+      clearTarget(order);
+      return null;
+    }
+    return { target, x: target.pos.x, y: target.pos.y, cell: target.pos.cell };
+  }
+  const w = world.state.map.w;
+  const cell = order.cell;
+  return { target: undefined, x: cellCenterLepton(cell % w), y: cellCenterLepton(idiv(cell - (cell % w), w)), cell };
+}
+
+/**
+ * The last step of a shot that is ready to go: a charging weapon charges
+ * first (see the file header; `charged` is the charge carried in from the
+ * last tick, the component was reset to 0 at the start of this one), then
+ * the shot fires.
+ */
+function fireWhenCharged(world: World, a: Actor, w: WeaponRules, target: Actor | undefined, tx: number, ty: number, charged: number): void {
+  const need = chargeTicksOf(w);
+  if (need > 0) {
+    if (charged === 0) {
+      world.events.push({ kind: 'arcCharging', tick: world.state.tick, id: a.id, owner: a.owner, weapon: w.id, target: target?.id ?? NO_ACTOR, ticks: need });
+    }
+    if (charged + 1 < need) {
+      a.weapon!.charge = charged + 1;
+      return;
+    }
+  }
+  fireWeapon(world, a, w, target, tx, ty);
+}
+
+/**
+ * Card 407: one tick of an armed structure. The mission system (missions.ts)
+ * picks and drops its target; this turns the turret and fires. See the file
+ * header for turrets, charging and power.
+ */
+function updateDefenseWeapon(world: World, a: Actor, weapon: Weapon): void {
+  const pos = a.pos!;
+  const def = world.rules.structureById[a.defId];
+  const charged = weapon.charge ?? 0;
+  weapon.charge = 0;
+  if (weapon.rearm > 0) weapon.rearm--;
+  if (!def || a.structure!.state !== STRUCTURE_IDLE) return;
+  // Card 402: a powered defense in a low power house neither turns, charges nor fires.
+  if (!structurePowered(world, a)) return;
+  const order = a.mission;
+  if (!order || order.kind === MISSION.sleep || (order.target === NO_ACTOR && order.cell < 0)) return;
+  const aim = aimOf(world, order);
+  if (!aim) return;
+  const dist = distance(aim.x - pos.x, aim.y - pos.y);
+  const w = chooseWeapon(world, a, aim.target, dist);
+  if (!w) {
+    clearTarget(order);
+    return;
+  }
+  const want = facingFromDelta(aim.x - pos.x, aim.y - pos.y);
+  if (a.turretFacing !== undefined) a.turretFacing = turnToward(a.turretFacing, want, def.turretRot ?? 0);
+  // Out of range or inside a minimum range: it cannot move, so it waits (the mission drops a target that left its range).
+  const minRange = world.rules.flags.weaponMinRange ? w.minRangeLeptons : 0;
+  if (dist > w.rangeLeptons || dist < minRange) return;
+  if (a.turretFacing !== undefined && a.turretFacing !== want) return;
+  if (weapon.rearm > 0 || weapon.ammo === 0) return;
+  fireWhenCharged(world, a, w, aim.target, aim.x, aim.y, charged);
+}
+
+/**
+ * One tick of an armed actor, after its mission and before its movement. A
+ * unit runs its timers, its turret, then its mission's target; an armed
+ * structure (card 407) runs updateDefenseWeapon.
+ */
 export function updateWeapon(world: World, a: Actor): void {
   const weapon = a.weapon;
   const pos = a.pos;
+  if (!weapon || !pos) return;
+  if (a.structure) {
+    updateDefenseWeapon(world, a, weapon);
+    return;
+  }
   const def = world.rules.unitById[a.defId];
-  if (!weapon || !pos || !def) return;
-  // Card 402: a powered defense holds fire while its owner is in low power.
-  if (!structurePowered(world, a)) return;
+  if (!def) return;
+  const charged = weapon.charge ?? 0;
+  weapon.charge = 0;
   const k = world.rules.constants;
   const driving = isDriving(a);
   if (weapon.rearm > 0) weapon.rearm--;
@@ -256,25 +402,12 @@ export function updateWeapon(world: World, a: Actor): void {
     if (a.turretFacing !== undefined) a.turretFacing = turnToward(a.turretFacing, a.facing ?? 0, turretRate);
     return;
   }
-  let target: Actor | undefined;
-  let tx: number;
-  let ty: number;
-  let cell: number;
-  if (order.target !== NO_ACTOR) {
-    target = getActor(world.state, order.target);
-    if (!target?.pos || target.dead || target.projectile) {
-      clearTarget(order);
-      return;
-    }
-    tx = target.pos.x;
-    ty = target.pos.y;
-    cell = target.pos.cell;
-  } else {
-    const w = world.state.map.w;
-    cell = order.cell;
-    tx = cellCenterLepton(cell % w);
-    ty = cellCenterLepton(idiv(cell - (cell % w), w));
-  }
+  const aim = aimOf(world, order);
+  if (!aim) return;
+  const target = aim.target;
+  const tx = aim.x;
+  const ty = aim.y;
+  const cell = aim.cell;
   const dist = distance(tx - pos.x, ty - pos.y);
   const w = chooseWeapon(world, a, target, dist);
   if (!w) {
@@ -307,5 +440,5 @@ export function updateWeapon(world: World, a: Actor): void {
   } else if (a.turretFacing !== want) return;
   if (def.noMovingFire && (!stopped || weapon.setup > 0)) return;
   if (weapon.rearm > 0 || weapon.ammo === 0) return;
-  fireWeapon(world, a, w, target, tx, ty);
+  fireWhenCharged(world, a, w, target, tx, ty, charged);
 }

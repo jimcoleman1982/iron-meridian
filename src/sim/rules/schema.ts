@@ -354,9 +354,21 @@ export const StructureSchema = v.strictObject({
   /** Most survivors that walk out when sold. */
   crewCount: v.optional(NonNegInt),
   wall: v.optional(WallSchema),
+  /**
+   * Card 407: the first is the primary, the second the secondary, chosen
+   * per target as for units (research/02 section 4.2). An armed structure
+   * is a defense: it scans, turns and fires (src/sim/systems/missions.ts
+   * and weapons.ts).
+   */
   weapons: v.optional(v.array(IdSchema), []),
+  /**
+   * Card 407: the turret flag for structures. Present on a turreted defense
+   * (its turret turns at this many facing units per tick and it fires only
+   * when lined up); absent on a fixed defense, which fires in any direction
+   * and has no facing.
+   */
   turretRot: v.optional(NonNegInt),
-  /** Charges up before firing (arc tower style). */
+  /** Charges up before firing (arc tower style); the charge time is the weapon's chargeTicks. */
   charges: flag(false),
   /** Support powers granted while this structure stands. */
   supportPowers: v.optional(v.array(SupportPowerSchema), []),
@@ -410,6 +422,13 @@ export const WeaponSchema = v.strictObject({
   turboBoost: flag(false),
   suppress: flag(false),
   charges: flag(false),
+  /**
+   * Card 407: with `charges`, the ticks a ready weapon charges before each
+   * shot (the arc tower). The charge runs only while the shooter has a
+   * target in range, is lined up and powered; losing any of those starts it
+   * again from 0.
+   */
+  chargeTicks: v.optional(PosInt),
   camera: flag(false),
   /** Our own sound id. */
   report: v.optional(v.nullable(IdSchema), null),

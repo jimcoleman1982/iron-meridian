@@ -37,7 +37,9 @@
  * the harvester state on its actor component, and the ore scan in its own
  * field (oreScan). Card 405's alliances, object counts and defeat flags
  * live on the players, the wrench and depot service on actor components,
- * and the victory bookkeeping in its own field (victory).
+ * and the victory bookkeeping in its own field (victory). Card 407's
+ * defenses carry the unit components (weapon with its charge timer,
+ * mission, turret facing) on the structure actor, saved the same way.
  */
 import { createRng } from '../core/rng';
 import { INFANTRY_SPOTS, rebuildDerivedLayers } from './map/cells';

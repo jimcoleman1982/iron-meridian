@@ -36,7 +36,8 @@ function teamsPhase(_world: World): void {}
  * usually starts moving this tick. A unit runs its mission (card 303:
  * fear, targets, scans, walking home), then its weapons, then its movement
  * (card 302); a projectile flies; a structure runs its build-up (card
- * 401). Projectiles fired this tick join the
+ * 401), and an armed one then its mission and weapon (card 407: defenses
+ * scan, turn and fire). Projectiles fired this tick join the
  * list behind everyone and first move next tick.
  */
 function objectsPhase(world: World): void {
@@ -51,8 +52,12 @@ function objectsPhase(world: World): void {
       continue;
     }
     if (a.structure) {
-      // Card 401: build-up. Defenses fire with their own card.
+      // Card 401: build-up, wrench and sale. Card 407: an armed structure then runs its mission and weapon.
       updateStructure(world, a);
+      if (a.weapon && !a.dead) {
+        updateMission(world, a);
+        updateWeapon(world, a);
+      }
       continue;
     }
     updateMission(world, a);

@@ -20,6 +20,12 @@
  * human player, structures that have no weapon: the original's units do
  * not open fire on harmless buildings by themselves.
  *
+ * Defenses (card 407) follow the same rules through the same functions:
+ * an armed structure has a weapon component, `chooseWeapon` reads its
+ * def's weapons, so it never targets what it cannot hit (the AA gun and
+ * SAM site only flying aircraft, everything else only the ground), and it
+ * sits in the spatial buckets, so units find it and it finds units.
+ *
  * Target choice: the original scores a candidate by its value (its Points,
  * counted twice as risk and reward) times 32000 over its distance in cells
  * plus one, and takes the highest score. So the nearest target wins unless
@@ -35,7 +41,7 @@ import type { World } from '../world';
 import { getActor } from '../world';
 import { structurePowered } from './power';
 import { isAllied } from './victory';
-import { chooseWeapon } from './weapons';
+import { chooseWeapon, weaponSlots } from './weapons';
 
 /** Allied players: the same player, or a pair in the card 405 alliance table (victory.ts). */
 export function isAlly(state: WorldState, a: PlayerId, b: PlayerId): boolean {
@@ -96,13 +102,11 @@ export function threatScore(world: World, t: Actor, distanceLeptons: number): nu
   return idiv(targetValue(world, t) * world.rules.constants.threatDistanceScale, cells + 1);
 }
 
-/** The longest range of the unit's weapons, in leptons (0 when unarmed). */
+/** The longest range of a unit's or defense's weapons, in leptons (0 when unarmed). */
 export function longestRange(world: World, a: Actor): number {
-  const def = world.rules.unitById[a.defId];
-  if (!def) return 0;
-  const p = def.primary ? (world.rules.weaponById[def.primary]?.rangeLeptons ?? 0) : 0;
-  const s = def.secondary ? (world.rules.weaponById[def.secondary]?.rangeLeptons ?? 0) : 0;
-  return p > s ? p : s;
+  let best = 0;
+  for (const w of weaponSlots(world, a)) if (w && w.rangeLeptons > best) best = w.rangeLeptons;
+  return best;
 }
 
 /**
