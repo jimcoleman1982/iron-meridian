@@ -12,6 +12,7 @@ import type { Actor } from '../types';
 import type { World } from '../world';
 import { DAMAGE_OVERRIDES, MISSION } from '../rules/schema';
 import { getActor } from '../world';
+import { AIR_TASK, aircraftEnterPad, aircraftMove, aircraftStop, aircraftUnload, canBoard } from './aircraft';
 import { enterAction } from './capture';
 import { applyDamage } from './damage';
 import { harvestCommand } from './harvest';
@@ -45,6 +46,11 @@ function move(world: World, player: number, cmd: Extract<Command, { t: 'move' }>
   for (const id of ids) {
     const a = getActor(world.state, id);
     if (!a || a.dead || a.owner !== player || !a.mobile) continue;
+    // Card 801: a helicopter flies there (a jet has no move order).
+    if (a.air) {
+      aircraftMove(world, a, cmd.cell);
+      continue;
+    }
     setMission(a, MISSION.move);
     standUp(a);
     orderMove(world, a, cmd.cell);
@@ -63,10 +69,13 @@ function moveGroup(world: World, player: number, cmd: Extract<Command, { t: 'mov
   const state = world.state;
   const ids = [...new Set(cmd.ids)].filter((id) => Number.isInteger(id)).sort((a, b) => a - b);
   const movers: Actor[] = [];
+  const fliers: Actor[] = [];
   for (const id of ids) {
     const a = getActor(state, id);
-    if (a && !a.dead && a.owner === player && a.mobile && a.pos) movers.push(a);
+    if (a && !a.dead && a.owner === player && a.mobile && a.pos) (a.air ? fliers : movers).push(a);
   }
+  // Card 801: aircraft ignore the ground, so each simply takes the next cell of a spiral around the goal.
+  fliers.forEach((a, i) => aircraftMove(world, a, spiralCell(world, cmd.cell, i)));
   if (movers.length === 0) return;
   const inGroup = new Set(movers.map((a) => a.id));
   const map = state.map;
@@ -89,6 +98,38 @@ function moveGroup(world: World, player: number, cmd: Extract<Command, { t: 'mov
     standUp(a);
     orderMove(world, a, dest);
   });
+}
+
+/** The i-th cell of a square spiral around a cell (0 is the cell itself), clamped onto the map. */
+function spiralCell(world: World, center: number, i: number): number {
+  const w = world.state.map.w;
+  const h = world.state.map.h;
+  let x = center % w;
+  let y = (center - x) / w;
+  let ring = 0;
+  while ((2 * ring + 1) * (2 * ring + 1) <= i) ring++;
+  if (ring > 0) {
+    const k = i - (2 * ring - 1) * (2 * ring - 1);
+    const side = 2 * ring;
+    const edge = (k / side) | 0;
+    const along = k - edge * side;
+    if (edge === 0) {
+      x += -ring + 1 + along;
+      y -= ring;
+    } else if (edge === 1) {
+      x += ring;
+      y += -ring + 1 + along;
+    } else if (edge === 2) {
+      x += ring - 1 - along;
+      y += ring;
+    } else {
+      x -= ring;
+      y += ring - 1 - along;
+    }
+  }
+  x = x < 0 ? 0 : x >= w ? w - 1 : x;
+  y = y < 0 ? 0 : y >= h ? h - 1 : y;
+  return y * w + x;
 }
 
 /**
@@ -138,6 +179,8 @@ function attack(world: World, player: number, cmd: Extract<Command, { t: 'attack
     if (!a || a.dead || a.owner !== player || !a.weapon || a.id === target) continue;
     assignAttack(a, target, cell);
     standUp(a);
+    // Card 801: an aircraft's attack is its sortie; it heads home when the attack is over.
+    if (a.air) a.air.task = AIR_TASK.idle;
   }
 }
 
@@ -166,6 +209,11 @@ function setMissionCommand(world: World, player: number, cmd: Extract<Command, {
   const kind = MISSION[cmd.mission];
   for (const a of ownUnits(world, player, cmd.ids)) {
     standUp(a);
+    if (a.air) {
+      // Card 801: aircraft keep no guard point; Hunt sends them out, the others leave them as they are.
+      setMission(a, kind);
+      continue;
+    }
     if (cmd.mission === 'hunt' || cmd.mission === 'sleep') {
       if (cmd.mission === 'sleep') haltMove(a);
       setMission(a, kind);
@@ -181,6 +229,11 @@ function setMissionCommand(world: World, player: number, cmd: Extract<Command, {
 /** Stop (card 303): drop the target and the move; guard where each unit stands (or the cell it is stepping into). */
 function stop(world: World, player: number, cmd: Extract<Command, { t: 'stop' }>): void {
   for (const a of ownUnits(world, player, cmd.ids)) {
+    if (a.air) {
+      // Card 801: a helicopter hovers (or stays down), a jet heads home.
+      aircraftStop(world, a);
+      continue;
+    }
     standUp(a);
     haltMove(a);
     const here = a.mobile && a.mobile.nextCell >= 0 ? a.mobile.nextCell : a.pos!.cell;
@@ -191,6 +244,8 @@ function stop(world: World, player: number, cmd: Extract<Command, { t: 'stop' }>
 /** Scatter (card 303): every listed unit standing on a cell steps into a free neighbor. */
 function scatter(world: World, player: number, cmd: Extract<Command, { t: 'scatter' }>): void {
   for (const a of ownUnits(world, player, cmd.ids)) {
+    // Card 801: aircraft do not scatter.
+    if (a.air) continue;
     standUp(a);
     scatterUnit(world, a);
   }
@@ -206,12 +261,39 @@ function enter(world: World, player: number, cmd: Extract<Command, { t: 'enter' 
   const t = getActor(world.state, cmd.target);
   if (!t || t.dead) return;
   for (const a of ownUnits(world, player, cmd.ids)) {
+    // Card 801: an aircraft sent to its own or a free pad flies home to it; infantry board a transport.
+    if (a.air) {
+      aircraftEnterPad(world, a, t);
+      continue;
+    }
+    if (canBoard(world, a, t)) {
+      standUp(a);
+      haltMove(a);
+      setMission(a, MISSION.enter);
+      a.mission!.target = t.id;
+      continue;
+    }
     if (enterAction(world, a, t) === 'none') continue;
     standUp(a);
     haltMove(a);
     setMission(a, MISSION.enter);
     a.mission!.target = t.id;
   }
+}
+
+/** Card 801: the deploy command on an own loaded transport unloads it; false when it is not one. */
+function deployTransport(world: World, player: number, id: unknown): boolean {
+  if (!Number.isInteger(id)) return false;
+  const a = getActor(world.state, id as number);
+  if (!a || a.dead || a.owner !== player || !a.air || !a.cargo) return false;
+  aircraftUnload(world, a);
+  return true;
+}
+
+/** Unload (card 801): each listed own transport with passengers lands at the cell (or where it is) and lets them out. */
+function unload(world: World, player: number, cmd: Extract<Command, { t: 'unload' }>): void {
+  if (cmd.cell !== undefined && !inGrid(world, cmd.cell)) return;
+  for (const a of ownUnits(world, player, cmd.ids)) aircraftUnload(world, a, cmd.cell);
 }
 
 const isOverride = (v: unknown): v is (typeof DAMAGE_OVERRIDES)[number] => (DAMAGE_OVERRIDES as readonly unknown[]).includes(v);
@@ -262,7 +344,11 @@ export function executeCommand(world: World, sc: ScheduledCommand): void {
       } else placeStructureCommand(world, sc.player, cmd);
       break;
     case 'deploy':
-      deployCommand(world, sc.player, cmd);
+      // Card 801: deploy on a loaded transport unloads it where it is.
+      if (!deployTransport(world, sc.player, cmd.id)) deployCommand(world, sc.player, cmd);
+      break;
+    case 'unload':
+      unload(world, sc.player, cmd);
       break;
     case 'queueBuild':
       queueBuildCommand(world, sc.player, cmd);

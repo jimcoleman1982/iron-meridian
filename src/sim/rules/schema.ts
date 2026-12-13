@@ -604,6 +604,13 @@ export const RulesSchema = v.strictObject({
     engineerDamageDivisor: ConstantSchema,
     maxSightCells: ConstantSchema,
     padReloadTicksPerAmmo: ConstantSchema,
+    /** Card 801: aircraft flight constants (src/sim/systems/aircraft.ts). */
+    aircraftClimbLeptonsPerTick: ConstantSchema,
+    landingZoneScanCells: ConstantSchema,
+    rotorStandoffLeptons: ConstantSchema,
+    jetFireAlignFacing: ConstantSchema,
+    jetStrafeShortLeptons: ConstantSchema,
+    transportUnloadTicks: ConstantSchema,
     aiStrategyIntervalTicks: ConstantSchema,
     aiFirstWaveMinTicks: ConstantSchema,
     aiFirstWaveMaxTicks: ConstantSchema,

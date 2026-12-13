@@ -40,6 +40,9 @@
  * and the victory bookkeeping in its own field (victory). Card 407's
  * defenses carry the unit components (weapon with its charge timer,
  * mission, turret facing) on the structure actor, saved the same way.
+ * Card 801's flight state, pad reservations and queues, transport cargo
+ * and carried passengers (which have no position) are actor components
+ * and fields, saved the same way and listed in hash.ts.
  */
 import { createRng } from '../core/rng';
 import { INFANTRY_SPOTS, rebuildDerivedLayers } from './map/cells';

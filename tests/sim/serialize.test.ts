@@ -251,7 +251,7 @@ describe('hash coverage', () => {
     }
   }
 
-  it('every hashed actor and component field, on a moving tank and rifleman, in a fight, on a structure, a harvester and a docked unit', () => {
+  it('every hashed actor and component field, on a moving tank and rifleman, in a fight, on a structure, a harvester, a docked unit and aircraft', () => {
     const s0 = fresh();
     const tank = s0.actors.findIndex((a) => a.pos?.spot === undefined && (a.mobile?.path.length ?? 0) > 0);
     const rifle = s0.actors.findIndex((a) => a.pos?.spot !== undefined && (a.mobile?.path.length ?? 0) > 0);
@@ -310,6 +310,25 @@ describe('hash coverage', () => {
     const tankIndex = base405.state.actors.indexOf(tankActor);
     const svcText = JSON.stringify(serialize(base405.state, rules));
     coverActors(() => deserialize(JSON.parse(svcText), rules), [depotIndex, tankIndex], covered, wanted);
+    // Card 801: a helipad holding a helicopter with one waiting, and a transport carrying a rifleman.
+    const base801 = replayWorld(golden.map, golden.seed);
+    base801.enqueue({ tick: 0, player: 0, cmd: { t: 'spawn', def: 'helipad', owner: 0, cell: 13 * w + 18 } });
+    base801.enqueue({ tick: 0, player: 0, cmd: { t: 'spawn', def: 'attack_heli_west', owner: 0, cell: 17 * w + 18 } });
+    base801.enqueue({ tick: 0, player: 0, cmd: { t: 'spawn', def: 'transport_heli', owner: 0, cell: 17 * w + 20 } });
+    base801.enqueue({ tick: 0, player: 0, cmd: { t: 'spawn', def: 'rifle_infantry', owner: 0, cell: 17 * w + 22 } });
+    stepWorld(base801);
+    const padActor = base801.state.actors.find((a) => a.pad !== undefined)!;
+    const heliActor = base801.state.actors.find((a) => a.defId === 'attack_heli_west')!;
+    const tranActor = base801.state.actors.find((a) => a.defId === 'transport_heli')!;
+    const rifleActor = base801.state.actors.find((a) => a.defId === 'rifle_infantry')!;
+    padActor.pad!.dock = heliActor.id;
+    padActor.pad!.queue = [tranActor.id];
+    heliActor.air!.pad = padActor.id;
+    tranActor.cargo = [rifleActor.id];
+    rifleActor.carrier = tranActor.id;
+    const airIndices = [padActor, heliActor, tranActor, rifleActor].map((a) => base801.state.actors.indexOf(a));
+    const airText = JSON.stringify(serialize(base801.state, rules));
+    coverActors(() => deserialize(JSON.parse(airText), rules), airIndices, covered, wanted);
     expect([...covered].sort()).toEqual([...wanted].sort());
   });
 });

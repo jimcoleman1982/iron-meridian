@@ -27,9 +27,16 @@
  *   damaged vehicle docks at a service depot and stays docked while
  *   repair.ts mends it). A unit that stops short asks again up to
  *   `enterRetryLimit` times, then guards; so does one whose target died or
- *   no longer offers anything. Entering anything else (transports, spies)
- *   is a stub for cards 902 and 1001: walk to the target, then guard.
- * - Unload is a stub for card 902; Sleep does nothing at all.
+ *   no longer offers anything. Card 801: infantry entering a transport
+ *   helicopter walk next to it and board once it has landed (boardTick in
+ *   aircraft.ts). Entering anything else (ships, spies) is a stub for
+ *   cards 902 and 1001: walk to the target, then guard.
+ * - Unload is a stub for card 902 (a transport helicopter's unload is
+ *   card 801's, in aircraft.ts); Sleep does nothing at all.
+ *
+ * Aircraft (card 801) do not run this per-tick logic: aircraft.ts flies
+ * them and reads their mission itself. Retaliation below still applies to
+ * helicopters (never to jets).
  *
  * Target choice (best target) is in targeting.ts.
  *
@@ -71,6 +78,7 @@ import { MISSION } from '../rules/schema';
 import type { Actor, Mission } from '../types';
 import type { World } from '../world';
 import { getActor } from '../world';
+import { boardTick } from './aircraft';
 import { armorOf } from './damage';
 import { engineerEnter, enterAction } from './capture';
 import { updateHarvest } from './harvest';
@@ -383,6 +391,11 @@ function enterTick(world: World, a: Actor, m: Mission): void {
   }
   if (t.structure) {
     enterStructureTick(world, a, m, t);
+    return;
+  }
+  // Card 801: board a transport (walk next to it, wait for it to land, step aboard).
+  if (t.cargo) {
+    boardTick(world, a, m, t);
     return;
   }
   // Stub until cards 902 and 1001: walk to the target, then guard.

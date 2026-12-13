@@ -20,6 +20,7 @@ import type { RngState } from '../core/rng';
 import type { GameMap } from './map/types';
 import type {
   Actor,
+  AirState,
   Dying,
   HarvesterState,
   Health,
@@ -27,6 +28,7 @@ import type {
   Mission,
   Mobile,
   OreScanState,
+  PadState,
   PlayerState,
   Position,
   ProductionItem,
@@ -221,6 +223,8 @@ export const ACTOR_HASH_COVERAGE: {
   readonly structure: { readonly [K in keyof StructureState]-?: HashCoverage };
   readonly harvester: { readonly [K in keyof HarvesterState]-?: HashCoverage };
   readonly service: { readonly [K in keyof ServiceState]-?: HashCoverage };
+  readonly air: { readonly [K in keyof AirState]-?: HashCoverage };
+  readonly pad: { readonly [K in keyof PadState]-?: HashCoverage };
 } = {
   // Card 401: the def is hashed by its id string (defKey), since typeIndex is an index into one of
   // three lists (units, structures, projectiles) and so does not name a def alone.
@@ -249,6 +253,11 @@ export const ACTOR_HASH_COVERAGE: {
     harvester: 'component',
     // Card 405.
     service: 'component',
+    // Card 801: flight state, pad reservation and queue, a transport's passengers and a passenger's transport.
+    air: 'component',
+    pad: 'component',
+    cargo: 'hashed',
+    carrier: 'hashed',
   },
   pos: { x: 'hashed', y: 'hashed', cell: 'hashed', spot: 'hashed', height: 'hashed' },
   health: { hp: 'hashed', max: 'hashed' },
@@ -304,6 +313,10 @@ export const ACTOR_HASH_COVERAGE: {
   harvester: { state: 'hashed', cargo: 'hashed', gems: 'hashed', timer: 'hashed', field: 'hashed', target: 'hashed', refinery: 'hashed' },
   // Card 405: the depot a unit is docked at and its repair step timer.
   service: { depot: 'hashed', timer: 'hashed' },
+  // Card 801: the flight state machine, its destination, pad, place in line, landing cell and pass or unload timer.
+  air: { state: 'hashed', task: 'hashed', tx: 'hashed', ty: 'hashed', pad: 'hashed', queue: 'hashed', lz: 'hashed', timer: 'hashed' },
+  // Card 801: the aircraft holding the pad and the line waiting for it.
+  pad: { dock: 'hashed', queue: 'hashed' },
 };
 
 /** Actor fields mixed into the hash, in this order. */
@@ -359,6 +372,18 @@ export const STRUCTURE_HASH_FIELDS = ['origin', 'state', 'progress', 'producing'
 /** Service fields (card 405), mixed in when present. */
 export const SERVICE_HASH_FIELDS = ['depot', 'timer'] as const satisfies readonly (keyof ServiceState)[];
 
+/** Flight fields (card 801), mixed in when present. */
+export const AIR_HASH_FIELDS = ['state', 'task', 'tx', 'ty', 'pad', 'queue', 'lz', 'timer'] as const satisfies readonly (keyof AirState)[];
+
+/**
+ * Card 801 parts are mixed in only when present, each after its own tag, so
+ * worlds without aircraft, pads or transports hash as they did before.
+ */
+const AIR_TAG = 0x801a;
+const PAD_TAG = 0x801b;
+const CARGO_TAG = 0x801c;
+const CARRIER_TAG = 0x801d;
+
 const defKeys = new Map<string, number>();
 
 /**
@@ -395,6 +420,11 @@ export type HashableActor = Readonly<Record<HashedActorField, number>> & {
   readonly harvester?: Readonly<Record<(typeof HARVESTER_HASH_FIELDS)[number], number>>;
   /** Card 405: the depot service component. */
   readonly service?: Readonly<Record<(typeof SERVICE_HASH_FIELDS)[number], number>>;
+  /** Card 801: flight state, pad (holder and line), passengers, carrier; absent when the actor has none. */
+  readonly air?: Readonly<Record<(typeof AIR_HASH_FIELDS)[number], number>>;
+  readonly pad?: { readonly dock: number; readonly queue: readonly number[] };
+  readonly cargo?: readonly number[];
+  readonly carrier?: number;
 };
 
 function hashPart<F extends string>(h: Fnv, fields: readonly F[], part: Readonly<Record<F, number>> | undefined): Fnv {
@@ -549,6 +579,25 @@ export function hashWorld(w: HashableWorld): number {
     h = hashPart(h, STRUCTURE_HASH_FIELDS, a.structure);
     h = hashPart(h, HARVESTER_HASH_FIELDS, a.harvester);
     h = hashPart(h, SERVICE_HASH_FIELDS, a.service);
+    if (a.air) {
+      h = fnvInt(h, AIR_TAG);
+      for (const f of AIR_HASH_FIELDS) h = fnvInt(h, a.air[f]);
+    }
+    if (a.pad) {
+      h = fnvInt(h, PAD_TAG);
+      h = fnvInt(h, a.pad.dock);
+      h = fnvInt(h, a.pad.queue.length);
+      for (const id of a.pad.queue) h = fnvInt(h, id);
+    }
+    if (a.cargo) {
+      h = fnvInt(h, CARGO_TAG);
+      h = fnvInt(h, a.cargo.length);
+      for (const id of a.cargo) h = fnvInt(h, id);
+    }
+    if (a.carrier !== undefined) {
+      h = fnvInt(h, CARRIER_TAG);
+      h = fnvInt(h, a.carrier);
+    }
   }
 
   h = fnvInt(h, w.ore.length);
@@ -633,6 +682,10 @@ export function hashableActor(a: Actor): HashableActor {
       : {}),
     ...(a.harvester ? { harvester: a.harvester } : {}),
     ...(a.service ? { service: a.service } : {}),
+    ...(a.air ? { air: a.air } : {}),
+    ...(a.pad ? { pad: a.pad } : {}),
+    ...(a.cargo ? { cargo: a.cargo } : {}),
+    ...(a.carrier !== undefined ? { carrier: a.carrier } : {}),
     ...(m
       ? {
           move: {

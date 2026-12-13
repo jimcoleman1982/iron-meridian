@@ -320,6 +320,44 @@ export interface VisionLook {
   owner: PlayerId;
 }
 
+/**
+ * Card 801: an aircraft's flight (src/sim/systems/aircraft.ts, research/08
+ * section 2). Every aircraft carries one. Rotor craft hover, land on open
+ * ground or a pad and take off again; fixed-wing craft fly while they are
+ * off their airfield and never stop. Flying aircraft hold no cell; a
+ * landed one holds its pad (through the pad's reservation) or the ground
+ * cell in `lz` (through vehicleAt).
+ */
+export interface AirState {
+  /** AIR_STATE code (aircraft.ts): landed, takingOff, flying or landing. */
+  state: number;
+  /** AIR_TASK code (aircraft.ts): what it does when it is not attacking (hover or head home, move, go home to land, land, unload). */
+  task: number;
+  /** Destination of a move, land or unload task in leptons; also the touchdown point while landing. */
+  tx: number;
+  ty: number;
+  /** The pad (helipad or airfield) assigned to it, 0 when none. The pad's `dock` names it back. */
+  pad: ActorId;
+  /** The pad whose wait queue it stands in, 0 when none. */
+  queue: ActorId;
+  /** Ground cell it landed on or is landing on (held in vehicleAt), -1 on a pad or in the air. */
+  lz: number;
+  /** Fixed wing: shots fired on the current strafing pass. Transport: ticks toward the next passenger stepping out. */
+  timer: number;
+}
+
+/**
+ * Card 801: a helipad or airfield as a reservation resource
+ * (src/sim/systems/pads.ts, research/08 section 2.1). One aircraft holds
+ * it; others wait in line.
+ */
+export interface PadState {
+  /** The aircraft assigned to the pad (on it or away), 0 when free. */
+  dock: ActorId;
+  /** Aircraft waiting for the pad, first come first served. */
+  queue: ActorId[];
+}
+
 /** A queued path search (src/sim/path/pathQueue.ts). */
 export interface PathRequest {
   id: ActorId;
@@ -374,6 +412,14 @@ export interface Actor {
   harvester?: HarvesterState;
   /** Card 405: present only while a unit is docked at a service depot. */
   service?: ServiceState;
+  /** Card 801: present on every aircraft. */
+  air?: AirState;
+  /** Card 801: present on structures that reload aircraft (helipad, airfield). */
+  pad?: PadState;
+  /** Card 801: a transport's passengers in boarding order (they leave in that order); present on transports. */
+  cargo?: ActorId[];
+  /** Card 801: the transport carrying this unit. A carried unit has no position and takes no part in play. */
+  carrier?: ActorId;
 }
 
 /**

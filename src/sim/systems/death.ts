@@ -16,7 +16,11 @@
  *    atlas animations; for now kind and progress are exposed).
  * 3. Events: destroyed, then unitLost or structureLost.
  * 4. A crewed ground vehicle rolls `crewSurvivorPercent` (50) with the sim
- *    RNG for one survivor with 5 to 50 percent HP. A crewed building rolls
+ *    RNG for one survivor with 5 to 50 percent HP; a crewed aircraft (card
+ *    801) rolls its pilot's chance (90) the same way when the cell below is
+ *    walkable, and that pilot parachutes down when it was flying
+ *    (survivorSpawned carries `parachute`). A transport's passengers die
+ *    with it. A crewed building rolls
  *    1 in 3 per solid footprint cell for a survivor with 5 HP to full, up
  *    to its crew count, and every solid footprint cell gets a crater or a
  *    scorch mark in the smudge layer; a bib smudge is never touched.
@@ -37,6 +41,8 @@ import { clamp, idiv } from '../../core/fixed';
 import { NO_ACTOR, type ActorId } from '../../core/ids';
 import { rngChance, rngRange } from '../../core/rng';
 import { INFANTRY_SPOTS, SMUDGE, SMUDGE_VARIANTS } from '../map/cells';
+import { LOCO } from '../map/types';
+import { isPassable } from '../map/zones';
 import type { Rules, StructureRules, UnitRules } from '../rules/load';
 import { MISSION, type INFANTRY_DEATHS } from '../rules/schema';
 import type { Actor } from '../types';
@@ -159,14 +165,31 @@ function deathBlast(world: World, a: Actor, hp: number, weaponId: string | null 
   areaDamage(world, a.pos, rules.constants.explosionRadiusLeptons, hp, warhead, a.id, 'stepped');
 }
 
-/** A crewed ground vehicle's survivor roll (research/02 section 4.6): 50%, one infantry with 5 to 50% HP. */
-function rollVehicleCrew(world: World, unit: UnitRules): number[] {
+/** The infantry def a unit's crew is made of: an aircraft's `air.crewSurvivor.unit` (card 801), else a rifleman. */
+function crewDefOf(rules: Rules, unit: UnitRules | undefined): string {
+  const id = unit?.air?.crewSurvivor?.unit;
+  return id && rules.unitById[id] ? id : SURVIVOR_DEF;
+}
+
+/**
+ * A crewed unit's survivor roll, one infantry with 5 to 50% HP: a ground
+ * vehicle's 50% (research/02 section 4.6), and (card 801) a crewed
+ * aircraft's pilot at its `air.crewSurvivor` chance (90%) when the cell
+ * below is ground infantry can stand on (research/08 section 1). The
+ * pilot of an aircraft shot down in the air parachutes down (the
+ * survivorSpawned event says so).
+ */
+function rollVehicleCrew(world: World, a: Actor, unit: UnitRules): number[] {
   const rules = world.rules;
   const k = rules.constants;
-  const survivor = rules.unitById[SURVIVOR_DEF];
-  if (!unit.crewed || unit.kind !== 'vehicle' || !survivor) return [];
+  const survivor = rules.unitById[crewDefOf(rules, unit)];
+  if (!unit.crewed || !survivor) return [];
+  let chance: number;
+  if (unit.kind === 'vehicle') chance = k.crewSurvivorPercent;
+  else if (unit.kind === 'aircraft' && unit.air?.crewSurvivor && a.pos && isPassable(world.state.map, LOCO.foot, a.pos.cell)) chance = unit.air.crewSurvivor.chancePercent;
+  else return [];
   const rng = world.state.rng;
-  if (!rngChance(rng, k.crewSurvivorPercent)) return [];
+  if (!rngChance(rng, chance)) return [];
   const lo = idiv(survivor.hp * k.crewSurvivorHpMinPercent, 100);
   const hi = idiv(survivor.hp * k.crewSurvivorHpMaxPercent, 100);
   return [rngRange(rng, lo < 1 ? 1 : lo, hi < lo ? lo : hi)];
@@ -264,8 +287,17 @@ export function killActor(world: World, a: Actor, attackerId: ActorId, warheadId
   const unit = rules.unitById[a.defId];
   if (unit) {
     world.events.push({ kind: 'unitLost', tick, owner: a.owner, id: a.id, defId: a.defId });
-    dying.crew = rollVehicleCrew(world, unit);
+    dying.crew = rollVehicleCrew(world, a, unit);
     if (unit.explodes) deathBlast(world, a, unit.hp, unit.primary);
+    // Card 801: passengers die with their transport, no survivors (research/08 section 2.7).
+    if (a.cargo && a.cargo.length > 0) {
+      const aboard = a.cargo;
+      a.cargo = [];
+      for (const id of aboard) {
+        const p = getActor(state, id);
+        if (p) killActor(world, p, attackerId, warheadId);
+      }
+    }
     return;
   }
   const structure = rules.structureById[a.defId];
@@ -326,7 +358,9 @@ function releaseCrew(world: World, dead: Actor, cells: number[]): void {
   const state = world.state;
   const rules = world.rules;
   const structure = rules.structureById[dead.defId];
-  const defId = structure?.crewType && rules.unitById[structure.crewType] ? structure.crewType : SURVIVOR_DEF;
+  const defId = structure?.crewType && rules.unitById[structure.crewType] ? structure.crewType : crewDefOf(rules, rules.unitById[dead.defId]);
+  // Card 801: the pilot of an aircraft that died in the air comes down by parachute.
+  const parachute = (dead.pos?.height ?? 0) > 0 && rules.unitById[dead.defId]?.kind === 'aircraft';
   const killer = dead.dying!.killer === NO_ACTOR ? undefined : getActor(state, dead.dying!.killer);
   const chase = structure !== undefined && killer?.pos !== undefined && !killer.dead && !isAlly(state, killer.owner, dead.owner);
   let at = 0;
@@ -337,7 +371,7 @@ function releaseCrew(world: World, dead: Actor, cells: number[]): void {
     const s = spawnUnit(world, defId, dead.owner, cell, { facing: dead.facing ?? 0, mission: MISSION.guard, home: cell, hp });
     if (!s) continue;
     if (chase) assignAttack(s, killer.id, -1);
-    world.events.push({ kind: 'survivorSpawned', tick: state.tick, id: s.id, owner: s.owner, from: dead.id, cell });
+    world.events.push({ kind: 'survivorSpawned', tick: state.tick, id: s.id, owner: s.owner, from: dead.id, cell, ...(parachute ? { parachute: true } : {}) });
   }
 }
 

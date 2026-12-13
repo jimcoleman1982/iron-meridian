@@ -10,6 +10,7 @@
 import { flushMapChanges } from './map/cells';
 import { servePathRequests } from './path/pathQueue';
 import { applyCommands } from './systems/orders';
+import { updateAircraft } from './systems/aircraft';
 import { updateDeaths } from './systems/death';
 import { updateStorage } from './systems/harvest';
 import { updateStructureMemory } from './systems/structureMemory';
@@ -39,7 +40,9 @@ function teamsPhase(_world: World): void {}
  * fear, targets, scans, walking home), then its weapons, then its movement
  * (card 302); a projectile flies; a structure runs its build-up (card
  * 401), and an armed one then its mission and weapon (card 407: defenses
- * scan, turn and fire). Projectiles fired this tick join the
+ * scan, turn and fire). Card 801: an aircraft runs its own flight, mission
+ * and weapon logic (aircraft.ts) and a carried passenger does nothing.
+ * Projectiles fired this tick join the
  * list behind everyone and first move next tick.
  */
 function objectsPhase(world: World): void {
@@ -60,6 +63,12 @@ function objectsPhase(world: World): void {
         updateMission(world, a);
         updateWeapon(world, a);
       }
+      continue;
+    }
+    // Card 801: a carried passenger takes no part in play; an aircraft flies by its own system.
+    if (a.carrier !== undefined) continue;
+    if (a.air) {
+      updateAircraft(world, a);
       continue;
     }
     updateMission(world, a);

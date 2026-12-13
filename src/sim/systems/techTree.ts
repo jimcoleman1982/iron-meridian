@@ -15,7 +15,10 @@
  *    of the `builtAt` structures for a unit,
  * 5. the sim can place or deliver it: walls and mines are not offered
  *    until a card gives them a placement path (they are overlays), and the
- *    transport helicopter only with the transportHeliBuildable flag.
+ *    transport helicopter only with the transportHeliBuildable flag,
+ * 6. card 801: a jet (`air.capByPadCount`) only while the player has
+ *    fewer live jets than finished airfields (`padLimit`, research/08
+ *    section 2.1); helicopters are not capped.
  *
  * Only finished structures count, for prerequisites and as factories: one
  * still in its build-up does not, a selling one does until it is gone, a
@@ -27,6 +30,7 @@
 import { NO_ACTOR, type ActorId, type PlayerId } from '../../core/ids';
 import type { Rules, StructureRules, UnitRules } from '../rules/load';
 import { PRODUCTION_CATEGORIES } from '../rules/schema';
+import { padLimited } from './pads';
 import type { Actor, PlayerState, WorldState } from '../types';
 
 export type ProductionCategory = (typeof PRODUCTION_CATEGORIES)[number];
@@ -44,7 +48,7 @@ const SELLING = 3;
 const TRANSPORT_HELI = 'transport_heli';
 
 /** Why a def cannot be built, or ok. */
-export type BuildReason = 'ok' | 'unknown' | 'unsupported' | 'techLevel' | 'faction' | 'prerequisite' | 'factory';
+export type BuildReason = 'ok' | 'unknown' | 'unsupported' | 'techLevel' | 'faction' | 'prerequisite' | 'factory' | 'padLimit';
 
 /** A def the production system handles: a unit, or a structure that is not a wall or a mine. */
 export function productionDef(rules: Pick<Rules, 'unitById' | 'structureById'>, defId: string): UnitRules | StructureRules | undefined {
@@ -122,7 +126,12 @@ export function buildCheck(state: WorldState, rules: Rules, player: PlayerState,
   if (def.techLevel < 0 || def.techLevel > player.techLevel) return 'techLevel';
   if (!def.factions.includes(player.faction)) return 'faction';
   for (const pre of def.prerequisites) if (!h.satisfied.has(pre)) return 'prerequisite';
-  for (const a of h.structures) if (factoryMakes(rules, a.defId, defId)) return 'ok';
+  for (const a of h.structures) {
+    if (!factoryMakes(rules, a.defId, defId)) continue;
+    // Card 801: jets are capped by the airfield count (pads.ts).
+    const unit = rules.unitById[defId];
+    return unit && padLimited(state, rules, player.id, unit, h) ? 'padLimit' : 'ok';
+  }
   return 'factory';
 }
 

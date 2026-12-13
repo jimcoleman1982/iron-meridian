@@ -5,7 +5,8 @@
  * command itself (ownership, terrain, ...) and silently drops what fails;
  * nothing from input is trusted.
  *
- * Card 403 adds the production commands; card 405 sell, repair and enter.
+ * Card 403 adds the production commands; card 405 sell, repair and enter;
+ * card 801 unload (and the aircraft meanings of move, stop, enter and deploy).
  */
 import type { ActorId, PlayerId } from '../core/ids';
 import type { DamageOverride } from './rules/schema';
@@ -104,8 +105,16 @@ export type Command =
    * src/sim/systems/capture.ts says what each would do, for the cursor).
    */
   | { t: 'enter'; ids: ActorId[]; target: ActorId }
-  /** Deploy (D key, or a click on the selected MCV itself, card 401): the MCV becomes its construction yard. */
+  /**
+   * Deploy (D key, or a click on the selected MCV itself, card 401): the MCV becomes its construction yard.
+   * Card 801: on a transport helicopter carrying passengers it unloads them where it is.
+   */
   | { t: 'deploy'; id: ActorId }
+  /**
+   * Unload (card 801): each listed own transport with passengers lands at `cell` (default where it is),
+   * on the nearest open ground, and lets them out one by one, first aboard first out.
+   */
+  | { t: 'unload'; ids: ActorId[]; cell?: number }
   /** Stop (S key, card 303): drop the target and the move, guard where each unit stands. */
   | { t: 'stop'; ids: ActorId[] }
   /** Scatter (X key, card 303): each unit steps into a free neighboring cell. */

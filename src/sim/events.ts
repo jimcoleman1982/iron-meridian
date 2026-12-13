@@ -33,8 +33,12 @@ export type SimEvent =
   | (At & { kind: 'structureLost'; owner: PlayerId; id: ActorId; defId: string })
   /** A dead actor's dying period ended and it left the world: the UI drops it from selection and groups. */
   | (At & { kind: 'removed'; id: ActorId })
-  /** Infantry climbed out of a destroyed vehicle or building (`from`, already removed); a `spawned` comes with it. */
-  | (At & { kind: 'survivorSpawned'; id: ActorId; owner: PlayerId; from: ActorId; cell: number })
+  /**
+   * Infantry climbed out of a destroyed vehicle or building (`from`, already removed); a `spawned` comes with it.
+   * Card 801: `parachute` is true for the pilot of an aircraft shot down in the air (the renderer may drop
+   * it under `fx.parachute`); absent otherwise.
+   */
+  | (At & { kind: 'survivorSpawned'; id: ActorId; owner: PlayerId; from: ActorId; cell: number; parachute?: boolean })
   /**
    * A weapon fired (card 302). x, y is the muzzle point in leptons; barrel
    * is 0 or 1 (two-shooters alternate); projectile is the new projectile
@@ -175,7 +179,11 @@ export type SimEvent =
    * other. `winners` lists them ascending; `winner` is the first, -1 when
    * nobody survived. Fires once.
    */
-  | (At & { kind: 'gameOver'; winner: PlayerId; winners: PlayerId[] });
+  | (At & { kind: 'gameOver'; winner: PlayerId; winners: PlayerId[] })
+  /** Card 801: a unit stepped aboard a landed transport (`id` leaves the map; the transport's `cargo` lists it). */
+  | (At & { kind: 'boarded'; id: ActorId; transport: ActorId; owner: PlayerId })
+  /** Card 801: a passenger stepped out of a landed transport onto `cell`. */
+  | (At & { kind: 'unloaded'; id: ActorId; transport: ActorId; owner: PlayerId; cell: number });
 
 export type SimEventKind = SimEvent['kind'];
 export type SimEventOf<K extends SimEventKind> = Extract<SimEvent, { kind: K }>;
@@ -230,6 +238,8 @@ export const SIM_EVENT_KINDS = [
   'structureRenovated',
   'playerDefeated',
   'gameOver',
+  'boarded',
+  'unloaded',
 ] as const satisfies readonly SimEventKind[];
 
 type Listener = (e: SimEvent) => void;

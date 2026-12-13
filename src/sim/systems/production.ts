@@ -32,7 +32,10 @@
  * queueBuild of the same def resumes a held item (left click).
  *
  * Finishing. A structure waits in the slot as ready until placeStructure
- * puts it down (structures.ts clears the slot). A unit leaves from the
+ * puts it down (structures.ts clears the slot). Card 801: an aircraft
+ * parks on the first free pad among the capable factories (the primary
+ * first) and is assigned to it; with every pad taken it starts in the air
+ * over the first one and waits in line (pads.ts). Any other unit leaves from the
  * primary factory of its category when that factory can make it, else
  * from the first one (in id order) that can: it appears on the first free
  * exit cell of the factory's `exitCells` (offsets from the top-left cell,
@@ -67,6 +70,7 @@ import { getActor } from '../world';
 import { startHarvest } from './harvest';
 import { setMission } from './missions';
 import { orderMove } from './movement';
+import { deliverAircraft } from './pads';
 import { lowPowerBuildTicks } from './power';
 import { canSpawnAt, spawnUnit } from './spawn';
 import {
@@ -401,7 +405,16 @@ function deliveringFactories(world: World, p: PlayerState, category: ProductionC
 
 /** Puts a finished unit out of a factory. True when it left. */
 function deliverUnit(world: World, p: PlayerState, category: ProductionCategory, item: ProductionItem, h: Holdings): boolean {
-  for (const factory of deliveringFactories(world, p, category, item.defId, h)) {
+  const factories = deliveringFactories(world, p, category, item.defId, h);
+  if (world.rules.unitById[item.defId]?.kind === 'aircraft') {
+    // Card 801: an aircraft parks on a free pad of its factory type (the primary first) and is assigned to it.
+    const unit = deliverAircraft(world, item.defId, p.id, factories);
+    if (!unit) return false;
+    const factory = unit.air?.pad ? unit.air.pad : (factories[0]?.id ?? NO_ACTOR);
+    world.events.push({ kind: 'unitProduced', tick: world.state.tick, id: unit.id, owner: p.id, defId: unit.defId, factory });
+    return true;
+  }
+  for (const factory of factories) {
     for (const exit of exitCellsOf(world.state, world.rules, factory)) {
       if (!canSpawnAt(world, item.defId, p.id, exit)) continue;
       const clear = clearCell(world, item.defId, p.id, factory, exit);

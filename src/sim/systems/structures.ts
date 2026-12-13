@@ -46,6 +46,7 @@ import { addActor, getActor } from '../world';
 import { releaseOccupancy } from './damage';
 import { deliverFreeHarvester } from './harvest';
 import { newMission } from './missions';
+import { deliverFreeAircraft, isPadDef, newPad, updatePad } from './pads';
 import { consumeReadyStructure, structureReadyInSlot } from './production';
 import { updateRepair } from './repair';
 import { updateSelling } from './sell';
@@ -287,6 +288,8 @@ export function createStructure(world: World, def: StructureRules, owner: Player
   // The center cell is solid for every footprint in the content; keep the position on a solid cell regardless.
   if (state.buildingAt[actor.pos!.cell] !== actor.id && firstSolid >= 0) actor.pos!.cell = firstSolid;
   armStructure(actor, def);
+  // Card 801: a helipad or airfield is a reservation resource for one aircraft.
+  if (isPadDef(def)) actor.pad = newPad();
   bucketAdd(state, actor.id, actor.pos!.cell);
   world.events.push({ kind: 'structurePlaced', tick: state.tick, id: actor.id, owner, defId: def.id, cell: origin });
   return actor;
@@ -410,12 +413,15 @@ export function spawnStructure(world: World, defId: string, owner: PlayerId, ori
 
 /**
  * One tick of a structure: the build-up runs out into idle, and a
- * refinery then delivers its free harvester (card 404). Card 405: an idle
+ * refinery then delivers its free harvester (card 404), a helipad its free
+ * helicopter (card 801). A pad also keeps its reservation (card 801). Card 405: an idle
  * structure runs its wrench, a selling one its reversed build-up.
  */
 export function updateStructure(world: World, a: Actor): void {
   const s = a.structure;
   if (!s) return;
+  // Card 801: a pad tidies its reservation and hands itself to the next aircraft in line.
+  if (a.pad) updatePad(world, a);
   if (s.state === STRUCTURE_STATE.idle) {
     updateRepair(world, a);
     return;
@@ -430,6 +436,8 @@ export function updateStructure(world: World, a: Actor): void {
     s.state = STRUCTURE_STATE.idle;
     s.progress = 0;
     deliverFreeHarvester(world, a);
+    // Card 801: a helipad delivers its free helicopter onto itself.
+    deliverFreeAircraft(world, a);
   }
 }
 
