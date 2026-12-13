@@ -29,8 +29,10 @@
  *   `enterRetryLimit` times, then guards; so does one whose target died or
  *   no longer offers anything. Card 801: infantry entering a transport
  *   helicopter walk next to it and board once it has landed (boardTick in
- *   aircraft.ts). Entering anything else (ships, spies) is a stub for
- *   cards 902 and 1001: walk to the target, then guard.
+ *   aircraft.ts). Card 901: a damaged ship entering its yard parks on a
+ *   water cell beside it and guards there, and naval.ts mends it by
+ *   adjacency (no docking). Entering anything else (ships, spies) is a
+ *   stub for cards 902 and 1001: walk to the target, then guard.
  * - Unload is a stub for card 902 (a transport helicopter's unload is
  *   card 801's, in aircraft.ts); Sleep does nothing at all.
  *
@@ -74,6 +76,7 @@
 import { cellCenterLepton, distance, facingFromDelta, idiv } from '../../core/fixed';
 import { NO_ACTOR, type ActorId } from '../../core/ids';
 import { rngRange } from '../../core/rng';
+import { LOCO } from '../map/types';
 import { MISSION } from '../rules/schema';
 import type { Actor, Mission } from '../types';
 import type { World } from '../world';
@@ -83,6 +86,7 @@ import { armorOf } from './damage';
 import { engineerEnter, enterAction } from './capture';
 import { updateHarvest } from './harvest';
 import { canEnter, haltMove, orderMove } from './movement';
+import { isVessel, updateNavalRepair } from './naval';
 import { dockAtDepot, updateService } from './repair';
 import { nextToStructure, STRUCTURE_STATE } from './structures';
 import { canAutoTarget, canTargetActor, isAlly, longestRange, scanMap, scanNearby, targetValue } from './targeting';
@@ -251,7 +255,7 @@ function mayRetaliate(world: World, v: Actor, source: Actor, ai: boolean): boole
   const primary = weaponSlots(world, v)[0];
   if (!primary || primary.damage <= 0) return false;
   if ((rules.warheadById[primary.warhead]?.versus[armorOf(rules, source)] ?? 0) === 0) return false;
-  if (!canHitLayer(world, primary, targetLayer(world, source))) return false;
+  if (!canHitLayer(world, primary, targetLayer(world, source, v))) return false;
   return canTargetActor(world, v, source);
 }
 
@@ -420,6 +424,11 @@ function enterStructureTick(world: World, a: Actor, m: Mission, t: Actor): void 
   const state = world.state;
   if (nextToStructure(state, world.rules, a.pos!.cell, t)) {
     if (action === 'depot') {
+      // Card 901: a ship parks beside its yard and guards there; naval.ts mends it by adjacency.
+      if (isVessel(world, a)) {
+        setMission(a, MISSION.guard, standCell(a));
+        return;
+      }
       // One unit per depot: wait beside it while another is docked.
       dockAtDepot(world, a, t);
       return;
@@ -490,6 +499,8 @@ export function updateMission(world: World, a: Actor): void {
     defenseTick(world, a, m);
     return;
   }
+  // Card 901: a ship standing beside its yard is mended (naval.ts).
+  if (a.mobile?.loco === LOCO.float) updateNavalRepair(world, a);
   if (m.target !== NO_ACTOR && shoots(m.kind)) {
     const t = getActor(world.state, m.target);
     // An ordered attack may be force fire (an ally, a spy); anything picked by the unit must pass the auto-acquire rules.

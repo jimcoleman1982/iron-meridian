@@ -84,12 +84,23 @@ const STRUCTURE_IDLE = 2;
  * The layer an actor sits in: air for a flying aircraft, naval for vessels,
  * else ground. Every structure is ground (card 407), so only weapons that
  * can hit the ground hurt a defense.
+ *
+ * Card 901 (research/08 section 4.4): a submarine (a vessel whose def has
+ * `naval.submerge`) is naval to a shooter that is not a vessel, so tanks,
+ * infantry, defenses and aircraft hit it while it is surfaced with their
+ * ordinary weapons, but submerged to a vessel, so a ship needs a weapon
+ * that targets `submerged` (depth charges, torpedoes) to hit it even when
+ * it is surfaced. Without a shooter the sub counts as naval. Hiding a
+ * submerged sub from everyone is card 902's.
  */
-export function targetLayer(world: World, a: Actor): TargetLayer {
+export function targetLayer(world: World, a: Actor, shooter?: Actor): TargetLayer {
   if (a.structure) return 'ground';
   const def = world.rules.unitById[a.defId];
   if (def?.kind === 'aircraft' && (a.pos?.height ?? 0) > 0) return 'air';
-  if (def?.kind === 'vessel') return 'naval';
+  if (def?.kind === 'vessel') {
+    if (def.naval?.submerge && shooter && world.rules.unitById[shooter.defId]?.kind === 'vessel') return 'submerged';
+    return 'naval';
+  }
   return 'ground';
 }
 
@@ -132,7 +143,7 @@ export function chooseWeapon(world: World, shooter: Actor, target: Actor | undef
     for (const w of slots) if (w && canHitLayer(world, w, 'ground')) return w;
     return null;
   }
-  const layer = targetLayer(world, target);
+  const layer = targetLayer(world, target, shooter);
   const armor = armorOf(world.rules, target);
   let best: WeaponRules | null = null;
   let bestScore = 0;

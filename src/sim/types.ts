@@ -238,10 +238,12 @@ export interface StructureState {
 /**
  * Card 405: a unit parked at a service depot being mended
  * (src/sim/systems/repair.ts). Present only while it is docked; the Enter
- * mission carries it there and any new order takes it away.
+ * mission carries it there and any new order takes it away. Card 901: a
+ * ship standing beside its naval yard or sub pen carries it while it is
+ * mended by adjacency (src/sim/systems/naval.ts), `depot` naming the yard.
  */
 export interface ServiceState {
-  /** The depot it is docked at. */
+  /** The depot it is docked at (card 901: or the yard mending a ship). */
   depot: ActorId;
   /** Ticks into the current repair step. */
   timer: number;

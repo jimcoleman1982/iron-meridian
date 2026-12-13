@@ -35,6 +35,9 @@
  * fires; it is released without it when the money runs out
  * (insufficientFunds), when the depot dies, is sold or changes hands, or
  * when the unit gets another order.
+ *
+ * Card 901: ships are mended beside their yard with the same numbers, with
+ * no docking (src/sim/systems/naval.ts).
  */
 import { NO_ACTOR, type PlayerId } from '../../core/ids';
 import { idiv } from '../../core/fixed';
@@ -45,6 +48,7 @@ import type { Actor, WorldState } from '../types';
 import type { World } from '../world';
 import { getActor } from '../world';
 import { setMission } from './missions';
+import { yardCanService } from './naval';
 import { availableFunds, fundsAlert, spendFunds } from './production';
 import { isAllied } from './victory';
 
@@ -129,9 +133,15 @@ export function servesUnits(world: World, depot: Actor | undefined, owner: Playe
   return world.rules.structureById[depot.defId]?.repairsUnits === true && isAllied(world.state, owner, depot.owner);
 }
 
-/** Could this unit be mended at this depot? A damaged vehicle of the depot's side. */
+/**
+ * Could this unit be mended at this depot? A damaged vehicle of the depot's
+ * side. Card 901: or a damaged vessel at a yard that mends it by adjacency
+ * (naval.ts), so the Enter order and the repair cursor treat a ship sent to
+ * its yard as a unit sent to a depot.
+ */
 export function depotCanService(world: World, unit: Actor, depot: Actor | undefined): boolean {
   const def = world.rules.unitById[unit.defId];
+  if (def?.kind === 'vessel') return yardCanService(world, unit, depot);
   if (!def || def.kind !== 'vehicle' || unit.dead || !unit.health || unit.health.hp >= unit.health.max) return false;
   return servesUnits(world, depot, unit.owner);
 }

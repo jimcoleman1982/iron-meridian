@@ -311,7 +311,7 @@ export const ACTOR_HASH_COVERAGE: {
   },
   // Card 404: the harvester's state, load, timer, field, target cell and refinery.
   harvester: { state: 'hashed', cargo: 'hashed', gems: 'hashed', timer: 'hashed', field: 'hashed', target: 'hashed', refinery: 'hashed' },
-  // Card 405: the depot a unit is docked at and its repair step timer.
+  // Card 405: the depot a unit is docked at and its repair step timer. Card 901: also a ship mended beside its yard.
   service: { depot: 'hashed', timer: 'hashed' },
   // Card 801: the flight state machine, its destination, pad, place in line, landing cell and pass or unload timer.
   air: { state: 'hashed', task: 'hashed', tx: 'hashed', ty: 'hashed', pad: 'hashed', queue: 'hashed', lz: 'hashed', timer: 'hashed' },

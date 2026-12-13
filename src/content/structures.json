@@ -259,7 +259,7 @@
     "placement": {"terrain": "water", "adjacency": 8, "anchorsBase": false},
     "capturable": true,
     "produces": "vessel",
-    "exitCells": [[0, 2], [2, 2], [-1, 2], [1, 2], [3, 2]],
+    "exitCells": [[0, 3], [2, 3], [-1, 3], [1, 3], [3, 3]],
     "supportPowers": [
       {
         "power": "sonar_pulse",
@@ -273,7 +273,7 @@
     "tags": ["structure", "sub_pen", "production", "naval", "base"],
     "voiceAliases": ["sub pen", "submarine pen", "submarine works", "pen", "dock"],
     "source": "ra1-rules",
-    "note": "Exit offsets are as research/03 lists them; card 901 should check them against the 3x3 footprint."
+    "note": "Exit order as research/03 lists it (ExitSub), moved down one row: the original offsets (row 2) fall inside the all-solid 3x3 footprint, so ships leave from the water row just below it (card 901)."
   },
   {
     "id": "helipad",
