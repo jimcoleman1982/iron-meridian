@@ -11,6 +11,10 @@
  * copies `assets/atlas.json` and each `assets/sheets/<id>.png` to hashed
  * names and writes `assets/manifest.json` (also no-cache) keyed by the
  * plain path under `assets/`. `resolveAssetUrl` reads it the same way.
+ *
+ * Card 703 adds the music: `audio/music/manifest.json` and each
+ * `audio/music/<slug>.mp3` get hashed copies in the same manifest, keyed
+ * by their path from the site root (they live outside `assets/`).
  */
 import * as v from 'valibot';
 
@@ -24,14 +28,14 @@ export type MapManifest = v.InferOutput<typeof MapManifestSchema>;
 
 export const ASSET_MANIFEST_PATH = 'assets/manifest.json';
 
-/** Plain paths under `assets/` that get hashed copies: the atlas and its sheets. */
-export const HASHED_ASSET = /^(atlas\.json|sheets\/[a-z][a-z0-9_]*\.png)$/;
+/** Plain paths that get hashed copies: the atlas and its sheets (under `assets/`), the music and its manifest (from the root). */
+export const HASHED_ASSET = /^(atlas\.json|sheets\/[a-z][a-z0-9_]*\.png|audio\/music\/(manifest\.json|[a-z0-9][a-z0-9-]*\.mp3))$/;
 
 export const AssetManifestSchema = v.strictObject({
   version: v.literal(1),
   files: v.record(
     v.pipe(v.string(), v.regex(HASHED_ASSET)),
-    v.pipe(v.string(), v.regex(/^assets\/(atlas\.[0-9a-f]{8,}\.json|sheets\/[a-z][a-z0-9_]*\.[0-9a-f]{8,}\.png)$/)),
+    v.pipe(v.string(), v.regex(/^(assets\/(atlas\.[0-9a-f]{8,}\.json|sheets\/[a-z][a-z0-9_]*\.[0-9a-f]{8,}\.png)|audio\/music\/(manifest|[a-z0-9][a-z0-9-]*)\.[0-9a-f]{8,}\.(json|mp3))$/)),
   ),
 });
 export type AssetManifest = v.InferOutput<typeof AssetManifestSchema>;
@@ -82,7 +86,8 @@ async function fetchAssetManifest(root: string, fetcher: Fetcher): Promise<Asset
 
 /**
  * URL of an asset by its plain path under `assets/` (such as `atlas.json`
- * or `sheets/terrain_snow0.png`), hashed when the asset manifest lists it,
+ * or `sheets/terrain_snow0.png`), or from the root for audio (such as
+ * `audio/music/countdown.mp3`), hashed when the asset manifest lists it,
  * else the plain path (dev server, or a file the build did not hash).
  */
 export async function resolveAssetUrl(path: string, base = '/', fetcher: Fetcher = (u, i) => fetch(u, i)): Promise<string> {
@@ -94,7 +99,8 @@ export async function resolveAssetUrl(path: string, base = '/', fetcher: Fetcher
   }
   const manifest = await pending;
   const hashed = manifest?.files[path];
-  return hashed ? `${root}${hashed}` : `${root}assets/${path}`;
+  if (hashed) return `${root}${hashed}`;
+  return path.startsWith('audio/') ? `${root}${path}` : `${root}assets/${path}`;
 }
 
 /** Forgets cached manifests (tests, or after a hot reload). */

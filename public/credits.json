@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "sections": [
+    {
+      "heading": "Music",
+      "entries": [
+        {
+          "title": "Heart of Machine",
+          "author": "Alexandr Zhelanov",
+          "license": "CC-BY 3.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+          "source": "https://opengameart.org/content/heart-of-machine",
+          "attribution": "\"Heart of Machine\" by Alexandr Zhelanov, https://soundcloud.com/alexandr-zhelanov. License: CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Source: https://opengameart.org/content/heart-of-machine. Changed: transcoded, normalized, silence trimmed."
+        },
+        {
+          "title": "Act of War",
+          "author": "Alexandr Zhelanov",
+          "license": "CC-BY 3.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+          "source": "https://opengameart.org/content/act-of-war",
+          "attribution": "\"Act of War\" by Alexandr Zhelanov, https://soundcloud.com/alexandr-zhelanov. License: CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Source: https://opengameart.org/content/act-of-war. Changed: transcoded, normalized, silence trimmed."
+        },
+        {
+          "title": "Countdown",
+          "author": "Alexandr Zhelanov",
+          "license": "CC-BY 3.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+          "source": "https://opengameart.org/content/countdown-0",
+          "attribution": "\"Countdown\" by Alexandr Zhelanov, https://soundcloud.com/alexandr-zhelanov. License: CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Source: https://opengameart.org/content/countdown-0. Changed: transcoded, normalized, silence trimmed."
+        },
+        {
+          "title": "Machine March",
+          "author": "FoxSynergy",
+          "license": "CC-BY 3.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+          "source": "https://opengameart.org/content/machine-march",
+          "attribution": "\"Machine March\" by FoxSynergy. License: CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Source: https://opengameart.org/content/machine-march. Changed: transcoded, normalized, silence trimmed."
+        },
+        {
+          "title": "Open Warfare",
+          "author": "Ruskerdax",
+          "license": "CC0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "source": "https://opengameart.org/content/open-warfare",
+          "attribution": "\"Open Warfare\" by Ruskerdax, https://soundcloud.com/ruskerdax. License: CC0 (https://creativecommons.org/publicdomain/zero/1.0/). Source: https://opengameart.org/content/open-warfare. Changed: transcoded, normalized, silence trimmed."
+        }
+      ]
+    },
+    {
+      "heading": "Fonts",
+      "entries": [
+        {
+          "title": "m5x7",
+          "author": "Daniel Linssen",
+          "license": "CC0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "source": "https://managore.itch.io/m5x7",
+          "attribution": "m5x7 by Daniel Linssen, https://managore.itch.io/m5x7. License: CC0."
+        },
+        {
+          "title": "Press Start 2P",
+          "author": "The Press Start 2P Project Authors",
+          "license": "SIL Open Font License 1.1",
+          "licenseUrl": "https://openfontlicense.org/",
+          "source": "https://fonts.google.com/specimen/Press+Start+2P",
+          "attribution": "Press Start 2P by The Press Start 2P Project Authors (cody@zone38.net), https://fonts.google.com/specimen/Press+Start+2P. License: SIL Open Font License 1.1."
+        }
+      ]
+    }
+  ]
+}

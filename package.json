@@ -26,7 +26,8 @@
     "maps:manifest": "tsx tools/map-manifest.ts",
     "golden:update": "tsx tools/golden-update.ts",
     "preview:tiles": "tsx tools/tiles.ts",
-    "assets:manifest": "tsx tools/asset-manifest.ts"
+    "assets:manifest": "tsx tools/asset-manifest.ts",
+    "music": "tsx tools/music-prep.ts"
   },
   "dependencies": {
     "pixi.js": "8.23.0",

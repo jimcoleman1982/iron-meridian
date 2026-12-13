@@ -9,6 +9,12 @@
  * The effects volume steps with - and = while paused, and
  * `setSfxVolume` is returned for the options screen (card 1302).
  *
+ * Card 703 adds the music jukebox (src/audio/music.ts) on the same audio
+ * context: the in-game rotation starts with the first gesture, N skips a
+ * track, the sting plays on game over, the music dips while the advisor
+ * speaks, and [ and ] step the music volume while paused. The title screen
+ * of card 1302 calls `music.playMenu()` from the returned handles.
+ *
  * Selection and order voices hang on the session's own objects: the
  * selection's `set` and the game's `issue` are wrapped here, so every way
  * of selecting (click, box, group key, Tab) and every order (mouse or key)
@@ -25,12 +31,13 @@ import type { GameRenderer } from '../render/renderer';
 import { TACTICAL_HEIGHT, TACTICAL_WIDTH } from '../render/view';
 import type { Command } from '../sim/commands';
 import { getActor } from '../sim/world';
-import { DEFAULT_HOTKEYS, helpLines } from '../ui/hotkeys';
+import { codesFor, DEFAULT_HOTKEYS, helpLines } from '../ui/hotkeys';
 import type { SidebarModel } from '../ui/sidebarModel';
 import { SFX_DEFS } from '../../assets/src/sfx';
 import { surfaceAt } from '../render/effectsLayer';
 import { sidebarHit } from '../ui/layout';
 import { CAPTION_MS, CaptionView } from './caption';
+import { Jukebox } from './music';
 import { AdvisorQueue, listenAdvisor } from './eva';
 import { ADVISOR_LINES, type AdvisorLineId } from './lines';
 import { SfxEngine } from './sfx';
@@ -78,6 +85,8 @@ export interface AudioHandles {
   advisor: AdvisorQueue;
   keyboard: KeyboardInput;
   sfx: SfxEngine;
+  /** The music: `playMenu` for the title screen, `playGame`, `sting`, `next`, `setVolume`. */
+  music: Jukebox;
   /** Effects volume 0..1, saved in localStorage (the options screen of card 1302 calls it). */
   setSfxVolume(v: number): void;
 }
@@ -89,8 +98,13 @@ export function installAudioAndKeys(d: AudioAndKeysDeps): AudioHandles {
   sfx.unlockOnGesture();
   const viewCenter = (): { x: number; y: number } | null => renderer.screenToWorld(TACTICAL_WIDTH / 2, TACTICAL_HEIGHT / 2);
   sfx.listener = viewCenter;
+  // The shuffle seed only orders the music; it never touches the sim.
+  const music = new Jukebox(sfx, { seed: Date.now() | 0 });
+  music.playGame();
   (globalThis as { ironMeridianAudio?: unknown }).ironMeridianAudio = {
     sfx,
+    music,
+    setMusicVolume: (v: number) => music.setVolume(v),
     setSfxVolume: (v: number) => sfx.setSfxVolume(v),
     setMasterVolume: (v: number) => sfx.setMasterVolume(v),
   };
@@ -112,6 +126,7 @@ export function installAudioAndKeys(d: AudioAndKeysDeps): AudioHandles {
         sfx.play('chirp_advisor', { rate: 0.9 + (hashString(id) % 5) * 0.05 });
         if (captionsOn()) caption.show(text, CAPTION_MS);
         console.info(`[advisor] ${text}`);
+        music.duck(CAPTION_MS);
         return CAPTION_MS;
       },
     },
@@ -181,6 +196,7 @@ export function installAudioAndKeys(d: AudioAndKeysDeps): AudioHandles {
   game.bus.onAny((e) => {
     for (const cue of sfxCuesFor(e, sfxContext)) sfx.play(cue.id, cue);
   });
+  game.bus.on('gameOver', () => music.sting());
 
   // The credits roll ticks as it counts, rising and falling apart.
   sidebar.credits.onStep = (dir) => sfx.play(dir > 0 ? 'credit_up' : 'credit_down');
@@ -202,7 +218,11 @@ export function installAudioAndKeys(d: AudioAndKeysDeps): AudioHandles {
   let userPaused = false;
   let shown: 'none' | 'pause' | 'help' = 'none';
   const showPanel = (): void => {
-    if (userPaused) panel.show(`PAUSED\nPress P or Esc to resume.\nEffects volume ${Math.round(sfx.volumes.sfx * 100)}% (- and = to change)`, Infinity);
+    if (userPaused)
+      panel.show(
+        `PAUSED\nPress P or Esc to resume.\nEffects volume ${Math.round(sfx.volumes.sfx * 100)}% (- and = to change)\nMusic volume ${Math.round(sfx.volumes.music * 100)}% ([ and ] to change)\nN plays the next track`,
+        Infinity,
+      );
     else if (shown === 'help') panel.show(['KEYS (F1 closes)', ...helpLines(DEFAULT_HOTKEYS)].join('\n'), Infinity);
     else panel.hide();
   };
@@ -241,6 +261,22 @@ export function installAudioAndKeys(d: AudioAndKeysDeps): AudioHandles {
     now: () => performance.now(),
   });
   attachKeyboard(keyboard);
+  const nextTrackKeys = codesFor(DEFAULT_HOTKEYS, 'nextTrack');
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    const t = e.target as { tagName?: string } | null;
+    if (t?.tagName === 'INPUT' || t?.tagName === 'TEXTAREA') return;
+    if (nextTrackKeys.includes(e.code) && !e.shiftKey) {
+      music.next();
+      return;
+    }
+    const quieter = e.code === 'BracketLeft' || e.key === '[';
+    const louder = e.code === 'BracketRight' || e.key === ']';
+    if (!userPaused || (!quieter && !louder)) return;
+    music.setVolume(Math.round((sfx.volumes.music + (quieter ? -VOLUME_STEP : VOLUME_STEP)) * 10) / 10);
+    sfx.play('ui_click');
+    showPanel();
+  });
   window.addEventListener('keydown', (e) => {
     const down = e.code === 'Minus' || e.key === '-' || e.key === '_';
     const up = e.code === 'Equal' || e.key === '=' || e.key === '+';
@@ -262,5 +298,5 @@ export function installAudioAndKeys(d: AudioAndKeysDeps): AudioHandles {
     const cue = tl ? ambientCue(game.world.state, { x: tl.x, y: tl.y, w: TACTICAL_WIDTH, h: TACTICAL_HEIGHT }, ambientRnd()) : null;
     if (cue) sfx.play(cue.id, cue);
   });
-  return { advisor, keyboard, sfx, setSfxVolume: (v) => sfx.setSfxVolume(v) };
+  return { advisor, keyboard, sfx, music, setSfxVolume: (v) => sfx.setSfxVolume(v) };
 }

@@ -18,7 +18,8 @@
  *
  * Rows with `handledBy` are listed for help and rebinding but acted on
  * elsewhere: the renderer's F3 and F4 debug overlays, the scroll tracker's
- * arrows, and main.ts's quick save, quick load and replay export.
+ * arrows, main.ts's quick save, quick load and replay export, and the
+ * audio hookup's N for the next music track (card 703).
  */
 
 export type HotkeyAction =
@@ -49,7 +50,8 @@ export type HotkeyAction =
   | 'scrollDown'
   | 'quickSave'
   | 'quickLoad'
-  | 'exportReplay';
+  | 'exportReplay'
+  | 'nextTrack';
 
 /** Every action, for the "every bound key has an action" test and the rebinding screen. */
 export const HOTKEY_ACTIONS: readonly HotkeyAction[] = [
@@ -81,10 +83,11 @@ export const HOTKEY_ACTIONS: readonly HotkeyAction[] = [
   'quickSave',
   'quickLoad',
   'exportReplay',
+  'nextTrack',
 ];
 
 /** Who acts on a row other than the keyboard handler. */
-export type HotkeyOwner = 'renderer' | 'scroll' | 'main';
+export type HotkeyOwner = 'renderer' | 'scroll' | 'main' | 'audio';
 
 export interface Hotkey {
   action: HotkeyAction;
@@ -136,6 +139,7 @@ export const DEFAULT_HOTKEYS: readonly Hotkey[] = [
   { action: 'quickSave', code: 'F5', label: 'Quick save', handledBy: 'main' },
   { action: 'quickLoad', code: 'F9', label: 'Quick load', handledBy: 'main' },
   { action: 'exportReplay', code: 'F6', label: 'Export replay', handledBy: 'main' },
+  { action: 'nextTrack', code: 'KeyN', label: 'Next music track', handledBy: 'audio' },
 ];
 
 /** Modifier and key state the table matches on; a KeyboardEvent fits. */

@@ -10,6 +10,10 @@
  * that is skipped (and counted as muted). Without Web Audio (tests, old
  * browsers) nothing plays. The pool, attenuation and volume store are
  * plain classes and functions so the tests drive them without audio.
+ *
+ * Card 703: the music jukebox (src/audio/music.ts) shares this engine's
+ * context and master gain (`context`, `masterGain`, `whenReady`), and its
+ * volume is the `music` field of the same stored volumes.
  */
 import { renderSfxWebAudio, seededRandom, type SfxCategory, type SfxDef } from './synth';
 
@@ -104,10 +108,11 @@ export interface Volumes {
   master: number;
   sfx: number;
   voice: number;
+  music: number;
 }
 
 export const VOLUME_KEY = 'iron-meridian.volume';
-export const DEFAULT_VOLUMES: Readonly<Volumes> = { master: 0.8, sfx: 0.8, voice: 1 };
+export const DEFAULT_VOLUMES: Readonly<Volumes> = { master: 0.8, sfx: 0.8, voice: 1, music: 0.6 };
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -117,7 +122,12 @@ const clamp01 = (v: unknown, d: number): number => (typeof v === 'number' && Num
 export function loadVolumes(store: Store | null): Volumes {
   try {
     const raw = JSON.parse(store?.getItem(VOLUME_KEY) ?? '{}') as Partial<Volumes>;
-    return { master: clamp01(raw.master, DEFAULT_VOLUMES.master), sfx: clamp01(raw.sfx, DEFAULT_VOLUMES.sfx), voice: clamp01(raw.voice, DEFAULT_VOLUMES.voice) };
+    return {
+      master: clamp01(raw.master, DEFAULT_VOLUMES.master),
+      sfx: clamp01(raw.sfx, DEFAULT_VOLUMES.sfx),
+      voice: clamp01(raw.voice, DEFAULT_VOLUMES.voice),
+      music: clamp01(raw.music, DEFAULT_VOLUMES.music),
+    };
   } catch {
     return { ...DEFAULT_VOLUMES };
   }
@@ -166,6 +176,8 @@ export class SfxEngine {
   listener: (() => { x: number; y: number } | null) | null = null;
   volumes: Volumes;
   loaded: Promise<void> = Promise.resolve();
+  private readonly readyWaiters: (() => void)[] = [];
+  private readonly volumeListeners: ((v: Volumes) => void)[] = [];
 
   constructor(
     defs: readonly SfxDef[],
@@ -203,6 +215,32 @@ export class SfxEngine {
     return this.ctx !== null && this.ctx.state === 'running';
   }
 
+  /** The playback context once a gesture created it (the music shares it). */
+  get context(): AudioContext | null {
+    return this.ctx;
+  }
+
+  /** The master gain every bus feeds (the music bus connects here too). */
+  get masterGain(): GainNode | null {
+    return this.master;
+  }
+
+  /** Runs `fn` once playback is allowed (now, if it already is). */
+  whenReady(fn: () => void): void {
+    if (this.ready) fn();
+    else this.readyWaiters.push(fn);
+  }
+
+  /** Called with the new volumes whenever one changes. */
+  onVolumeChange(fn: (v: Volumes) => void): void {
+    this.volumeListeners.push(fn);
+  }
+
+  private flushReady(): void {
+    if (!this.ready) return;
+    for (const fn of this.readyWaiters.splice(0)) fn();
+  }
+
   /** Creates or resumes the playback context; call from a key or pointer handler. */
   unlock(): void {
     if (!this.audioCtor) return;
@@ -217,7 +255,8 @@ export class SfxEngine {
         this.ctx = ctx;
         this.applyVolumes();
       }
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      if (this.ctx.state === 'suspended') void this.ctx.resume().then(() => this.flushReady());
+      this.flushReady();
     } catch {
       this.ctx = null;
     }
@@ -248,10 +287,15 @@ export class SfxEngine {
     this.setVolume('voice', v);
   }
 
+  setMusicVolume(v: number): void {
+    this.setVolume('music', v);
+  }
+
   private setVolume(which: keyof Volumes, v: number): void {
     this.volumes = { ...this.volumes, [which]: clamp01(v, this.volumes[which]) };
     saveVolumes(this.store, this.volumes);
     this.applyVolumes();
+    for (const fn of this.volumeListeners) fn(this.volumes);
   }
 
   private applyVolumes(): void {

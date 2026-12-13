@@ -14,3 +14,6 @@ public/assets/maps/*.*.json
 public/assets/manifest.json
 public/assets/atlas.*.json
 public/assets/sheets/*.*.png
+assets/music/raw/
+public/audio/music/*.*.mp3
+public/audio/music/manifest.*.json

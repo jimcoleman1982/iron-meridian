@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "tracks": [
+    {
+      "slug": "heart-of-machine",
+      "role": "menu",
+      "title": "Heart of Machine",
+      "author": "Alexandr Zhelanov",
+      "license": "CC-BY 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+      "source": "https://opengameart.org/content/heart-of-machine",
+      "attribution": "\"Heart of Machine\" by Alexandr Zhelanov, https://soundcloud.com/alexandr-zhelanov. License: CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Source: https://opengameart.org/content/heart-of-machine. Changed: transcoded, normalized, silence trimmed.",
+      "file": "audio/music/heart-of-machine.mp3",
+      "duration": 231
+    },
+    {
+      "slug": "act-of-war",
+      "role": "game",
+      "title": "Act of War",
+      "author": "Alexandr Zhelanov",
+      "license": "CC-BY 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+      "source": "https://opengameart.org/content/act-of-war",
+      "attribution": "\"Act of War\" by Alexandr Zhelanov, https://soundcloud.com/alexandr-zhelanov. License: CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Source: https://opengameart.org/content/act-of-war. Changed: transcoded, normalized, silence trimmed.",
+      "file": "audio/music/act-of-war.mp3",
+      "duration": 96
+    },
+    {
+      "slug": "countdown",
+      "role": "game",
+      "title": "Countdown",
+      "author": "Alexandr Zhelanov",
+      "license": "CC-BY 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+      "source": "https://opengameart.org/content/countdown-0",
+      "attribution": "\"Countdown\" by Alexandr Zhelanov, https://soundcloud.com/alexandr-zhelanov. License: CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Source: https://opengameart.org/content/countdown-0. Changed: transcoded, normalized, silence trimmed.",
+      "file": "audio/music/countdown.mp3",
+      "duration": 172.4
+    },
+    {
+      "slug": "machine-march",
+      "role": "game",
+      "title": "Machine March",
+      "author": "FoxSynergy",
+      "license": "CC-BY 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+      "source": "https://opengameart.org/content/machine-march",
+      "attribution": "\"Machine March\" by FoxSynergy. License: CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Source: https://opengameart.org/content/machine-march. Changed: transcoded, normalized, silence trimmed.",
+      "file": "audio/music/machine-march.mp3",
+      "duration": 248.9
+    },
+    {
+      "slug": "open-warfare",
+      "role": "game",
+      "title": "Open Warfare",
+      "author": "Ruskerdax",
+      "license": "CC0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source": "https://opengameart.org/content/open-warfare",
+      "attribution": "\"Open Warfare\" by Ruskerdax, https://soundcloud.com/ruskerdax. License: CC0 (https://creativecommons.org/publicdomain/zero/1.0/). Source: https://opengameart.org/content/open-warfare. Changed: transcoded, normalized, silence trimmed.",
+      "file": "audio/music/open-warfare.mp3",
+      "duration": 114.1
+    },
+    {
+      "slug": "open-warfare-sting",
+      "role": "sting",
+      "title": "Open Warfare (opening cut)",
+      "author": "Ruskerdax",
+      "license": "CC0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source": "https://opengameart.org/content/open-warfare",
+      "attribution": "\"Open Warfare (opening cut)\" by Ruskerdax, https://soundcloud.com/ruskerdax. License: CC0 (https://creativecommons.org/publicdomain/zero/1.0/). Source: https://opengameart.org/content/open-warfare. Changed: transcoded, normalized, silence trimmed, cut to its opening with a fade out.",
+      "file": "audio/music/open-warfare-sting.mp3",
+      "duration": 12
+    }
+  ]
+}
