@@ -91,6 +91,8 @@ export function createWorldState(setup: WorldSetup): WorldState {
     alliedWith: alliances[id] ?? [],
     liveObjects: 0,
     defeated: false,
+    // Card 1201: no enemy structure seen yet.
+    knownStructures: [],
   }));
   const state: WorldState = {
     version: 1,

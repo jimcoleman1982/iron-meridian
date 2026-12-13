@@ -1,0 +1,963 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iron-meridian-play.netlify.app/schema/nl-result.json",
+  "title": "NLResult",
+  "description": "What a command interpreter returns for one typed or spoken order. Generated from src/shared/command-schema.ts by tools/gen-command-schema.ts; do not edit by hand.",
+  "$ref": "#/$defs/NLResult",
+  "$defs": {
+    "UnitTag": {
+      "description": "A unit tag or unit def id from the content lexicon, e.g. \"tank\", \"heavy_tank\", \"harvester\".",
+      "type": "string"
+    },
+    "StructTag": {
+      "description": "A structure tag or structure def id from the content lexicon, e.g. \"war_factory\", \"refinery\".",
+      "type": "string"
+    },
+    "Dir": {
+      "description": "Compass direction, always map-relative: north is the top of the map.",
+      "type": "string",
+      "enum": [
+        "n",
+        "s",
+        "e",
+        "w",
+        "ne",
+        "nw",
+        "se",
+        "sw"
+      ]
+    },
+    "SubjectRef": {
+      "description": "Who an order is for.",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "selection"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "lastSubject"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "group"
+            },
+            "ids": {
+              "description": "Control group numbers 0 to 9, not unit ids.",
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "ids"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "type"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/UnitTag"
+              }
+            },
+            "count": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "const": "all"
+                },
+                {
+                  "const": "half"
+                }
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "idle",
+                "damaged",
+                "new"
+              ]
+            },
+            "near": {
+              "$ref": "#/$defs/LocationRef"
+            },
+            "except": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/UnitTag"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "tags"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "army"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "union"
+            },
+            "parts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SubjectRef"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "parts"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "LocationRef": {
+      "description": "Where an order points.",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "landmark"
+            },
+            "name": {
+              "type": "string",
+              "enum": [
+                "myBase",
+                "enemyBase",
+                "ore",
+                "gems",
+                "water",
+                "shore",
+                "bridge",
+                "front",
+                "center",
+                "cursor",
+                "rally"
+              ]
+            },
+            "dir": {
+              "$ref": "#/$defs/Dir"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "edge"
+            },
+            "dir": {
+              "description": "A map edge or corner region, e.g. \"north\" or \"top left\".",
+              "$ref": "#/$defs/Dir"
+            }
+          },
+          "required": [
+            "kind",
+            "dir"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "entity"
+            },
+            "ref": {
+              "$ref": "#/$defs/EntityRef"
+            }
+          },
+          "required": [
+            "kind",
+            "ref"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "group"
+            },
+            "id": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "offset"
+            },
+            "from": {
+              "$ref": "#/$defs/LocationRef"
+            },
+            "dir": {
+              "$ref": "#/$defs/Dir"
+            },
+            "cells": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "dir"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "between"
+            },
+            "a": {
+              "$ref": "#/$defs/LocationRef"
+            },
+            "b": {
+              "$ref": "#/$defs/LocationRef"
+            }
+          },
+          "required": [
+            "kind",
+            "a",
+            "b"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "grid"
+            },
+            "col": {
+              "type": "string"
+            },
+            "row": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "col",
+            "row"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "point"
+            },
+            "x": {
+              "description": "A map cell. Only produced by the mouse or the resolver.",
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "x",
+            "y"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "EntityRef": {
+      "description": "One structure or unit, by owner and tag.",
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "enum": [
+            "self",
+            "enemy",
+            "any"
+          ]
+        },
+        "structTag": {
+          "$ref": "#/$defs/StructTag"
+        },
+        "unitTag": {
+          "$ref": "#/$defs/UnitTag"
+        },
+        "near": {
+          "$ref": "#/$defs/LocationRef"
+        },
+        "ordinal": {
+          "description": "1 based: \"the second barracks\" is 2.",
+          "type": "number"
+        },
+        "id": {
+          "description": "Only filled by the resolver.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "owner"
+      ],
+      "additionalProperties": false
+    },
+    "Command": {
+      "description": "Every command the bar understands (research/09 section 3).",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "build"
+            },
+            "struct": {
+              "$ref": "#/$defs/StructTag"
+            },
+            "count": {
+              "type": "number"
+            },
+            "at": {
+              "$ref": "#/$defs/LocationRef"
+            }
+          },
+          "required": [
+            "op",
+            "struct"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "train"
+            },
+            "unit": {
+              "$ref": "#/$defs/UnitTag"
+            },
+            "count": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "const": "max"
+                }
+              ]
+            },
+            "from": {
+              "$ref": "#/$defs/EntityRef"
+            }
+          },
+          "required": [
+            "op",
+            "unit",
+            "count"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "setProduction"
+            },
+            "unit": {
+              "$ref": "#/$defs/UnitTag"
+            },
+            "keep": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "const": "repeat"
+                },
+                {
+                  "const": "off"
+                }
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "unit",
+            "keep"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "cancelProduction"
+            },
+            "item": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UnitTag"
+                },
+                {
+                  "$ref": "#/$defs/StructTag"
+                }
+              ]
+            },
+            "count": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "const": "all"
+                }
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "item"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "select"
+            },
+            "subject": {
+              "$ref": "#/$defs/SubjectRef"
+            },
+            "additive": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "op",
+            "subject"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "assignGroup"
+            },
+            "subject": {
+              "$ref": "#/$defs/SubjectRef"
+            },
+            "group": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "op",
+            "subject",
+            "group"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "move"
+            },
+            "subject": {
+              "$ref": "#/$defs/SubjectRef"
+            },
+            "to": {
+              "$ref": "#/$defs/LocationRef"
+            }
+          },
+          "required": [
+            "op",
+            "subject",
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "attack"
+            },
+            "subject": {
+              "$ref": "#/$defs/SubjectRef"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EntityRef"
+                },
+                {
+                  "$ref": "#/$defs/LocationRef"
+                }
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "subject",
+            "target"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "attackMove"
+            },
+            "subject": {
+              "$ref": "#/$defs/SubjectRef"
+            },
+            "to": {
+              "$ref": "#/$defs/LocationRef"
+            }
+          },
+          "required": [
+            "op",
+            "subject",
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "guard"
+            },
+            "subject": {
+              "$ref": "#/$defs/SubjectRef"
+            },
+            "at": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LocationRef"
+                },
+                {
+                  "$ref": "#/$defs/EntityRef"
+                }
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "subject"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "retreat"
+            },
+            "subject": {
+              "$ref": "#/$defs/SubjectRef"
+            },
+            "to": {
+              "$ref": "#/$defs/LocationRef"
+            }
+          },
+          "required": [
+            "op",
+            "subject"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "stop"
+            },
+            "subject": {
+              "$ref": "#/$defs/SubjectRef"
+            }
+          },
+          "required": [
+            "op",
+            "subject"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "scatter"
+            },
+            "subject": {
+              "$ref": "#/$defs/SubjectRef"
+            }
+          },
+          "required": [
+            "op",
+            "subject"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "deploy"
+            },
+            "subject": {
+              "$ref": "#/$defs/SubjectRef"
+            },
+            "at": {
+              "$ref": "#/$defs/LocationRef"
+            }
+          },
+          "required": [
+            "op",
+            "subject"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "sell"
+            },
+            "target": {
+              "$ref": "#/$defs/EntityRef"
+            },
+            "count": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "const": "all"
+                }
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "target"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "repair"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EntityRef"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "all": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "all"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "subject": {
+              "$ref": "#/$defs/SubjectRef"
+            }
+          },
+          "required": [
+            "op",
+            "target"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "place"
+            },
+            "struct": {
+              "$ref": "#/$defs/StructTag"
+            },
+            "at": {
+              "$ref": "#/$defs/LocationRef"
+            }
+          },
+          "required": [
+            "op",
+            "at"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "rally"
+            },
+            "factory": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StructTag"
+                },
+                {
+                  "$ref": "#/$defs/EntityRef"
+                }
+              ]
+            },
+            "unit": {
+              "$ref": "#/$defs/UnitTag"
+            },
+            "to": {
+              "$ref": "#/$defs/LocationRef"
+            }
+          },
+          "required": [
+            "op",
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "game"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "pause",
+                "resume",
+                "faster",
+                "slower",
+                "setSpeed"
+              ]
+            },
+            "value": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "op",
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "camera"
+            },
+            "to": {
+              "$ref": "#/$defs/LocationRef"
+            }
+          },
+          "required": [
+            "op",
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "query"
+            },
+            "what": {
+              "type": "string",
+              "enum": [
+                "credits",
+                "power",
+                "ready",
+                "status"
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "what"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "meta"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "help",
+                "undo",
+                "repeat"
+              ]
+            }
+          },
+          "required": [
+            "op",
+            "action"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "NLResult": {
+      "description": "What a parser (rules or LLM) returns for one utterance.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "rules",
+            "llm"
+          ]
+        },
+        "utterance": {
+          "description": "The raw text.",
+          "type": "string"
+        },
+        "normalized": {
+          "description": "After normalization and correction.",
+          "type": "string"
+        },
+        "commands": {
+          "description": "In execution order; empty when the parse failed.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Command"
+          }
+        },
+        "confidence": {
+          "description": "0 to 1.",
+          "type": "number"
+        },
+        "needsConfirm": {
+          "description": "Destructive or low confidence.",
+          "type": "boolean"
+        },
+        "understood": {
+          "description": "Human-readable echo, e.g. \"Train 3 heavy tanks\".",
+          "type": "string"
+        },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "noVerb",
+                "unknownWord",
+                "noSubject",
+                "noTarget",
+                "ambiguous",
+                "cannotAfford",
+                "notAvailable",
+                "cannotPlace",
+                "parseFail"
+              ]
+            },
+            "message": {
+              "type": "string"
+            },
+            "suggestions": {
+              "description": "Up to 3 closest valid phrasings.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "source",
+        "utterance",
+        "normalized",
+        "commands",
+        "confidence"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

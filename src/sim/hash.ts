@@ -166,6 +166,8 @@ export const PLAYER_HASH_COVERAGE: { readonly [K in keyof PlayerState]-?: HashCo
   alliedWith: 'hashed',
   liveObjects: 'hashed',
   defeated: 'hashed',
+  // Card 1201: the last-known enemy structures are history (a re-shroud keeps them), so they are hashed.
+  knownStructures: 'hashed',
 };
 
 /** Every VictoryState field (card 405), all mixed in by hashWorld. */
@@ -430,6 +432,11 @@ export interface HashablePlayer {
   readonly alliedWith?: readonly number[];
   readonly liveObjects?: number;
   readonly defeated?: boolean;
+  /**
+   * Card 1201: last-known enemy structures, four integers each (absent empty). Mixed in only when
+   * not empty, so worlds where nobody has seen an enemy structure hash as they did before.
+   */
+  readonly knownStructures?: readonly number[];
 }
 
 export interface HashableWorld {
@@ -514,6 +521,11 @@ export function hashWorld(w: HashableWorld): number {
     for (const id of allied) h = fnvInt(h, id);
     h = fnvInt(h, p.liveObjects ?? 0);
     h = fnvBool(h, p.defeated === true);
+    const known = p.knownStructures ?? [];
+    if (known.length > 0) {
+      h = fnvInt(h, known.length);
+      for (const v of known) h = fnvInt(h, v);
+    }
   }
 
   h = fnvInt(h, w.actors.length);

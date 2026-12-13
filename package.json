@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "prebuild": "npm run validate && npm run maps:manifest && npm run assets:manifest",
+    "prebuild": "npm run validate && npm run maps:manifest && npm run assets:manifest && npm run schema",
     "build": "npm run typecheck && vite build && npm run check:names",
     "preview": "vite preview",
     "typecheck": "node node_modules/typescript7/bin/tsc -p tsconfig.json --noEmit && node node_modules/typescript7/bin/tsc -p tsconfig.sim.json --noEmit",
@@ -27,6 +27,7 @@
     "golden:update": "tsx tools/golden-update.ts",
     "preview:tiles": "tsx tools/tiles.ts",
     "assets:manifest": "tsx tools/asset-manifest.ts",
+    "schema": "tsx tools/gen-command-schema.ts",
     "music": "tsx tools/music-prep.ts"
   },
   "dependencies": {

@@ -12,6 +12,7 @@ import { servePathRequests } from './path/pathQueue';
 import { applyCommands } from './systems/orders';
 import { updateDeaths } from './systems/death';
 import { updateStorage } from './systems/harvest';
+import { updateStructureMemory } from './systems/structureMemory';
 import { updateMission } from './systems/missions';
 import { moveActor, planPath } from './systems/movement';
 import { updateOre } from './systems/ore';
@@ -120,6 +121,8 @@ export function stepWorld(world: World): readonly SimEvent[] {
   updateDeaths(world);
   // Card 501: sight reveals the shroud, after removals so a removed actor's look is taken away.
   updateVision(world);
+  // Card 1201: each player remembers the enemy structures it has now seen (the command bar's enemy base).
+  updateStructureMemory(world);
   // Terrain changed this tick (bridge, tree, wall): rebuild zones once.
   flushMapChanges(world.state);
   world.state.tick++;

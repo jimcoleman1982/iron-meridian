@@ -505,6 +505,19 @@ export interface PlayerState {
   liveObjects: number;
   /** The player has lost (playerDefeated fired). Final: a defeated player stays defeated. */
   defeated: boolean;
+  // ---- Last-known enemy structures (card 1201, src/sim/systems/structureMemory.ts). ----
+  /**
+   * Enemy structures this player has seen at least once, four integers
+   * each, ascending by id: actor id, structure type index (Rules.structures),
+   * owner, footprint top-left cell. An entry is added the first tick the
+   * structure is visible to the player and dropped once the player can see
+   * that it is gone (destroyed, sold) or no longer an enemy's (captured by
+   * the player or an ally); a capture by another enemy updates the owner.
+   * The command bar's enemy base estimate reads it (src/sim/landmarks.ts).
+   * Optional only so older plain-data callers and saves still type; every
+   * player the sim creates has it.
+   */
+  knownStructures?: number[];
 }
 
 /**
