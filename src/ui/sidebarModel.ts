@@ -20,11 +20,26 @@ import type { Column, SidebarButton, SidebarHit } from './layout';
 import { LOW_POWER_FLASH_MS, powerBarHeight, powerColor, SpringLevel, type PowerColor } from './powerBar';
 import { Strip, stripIds } from './strip';
 
-/** Sticky modes the sidebar buttons switch. Card 405 acts on repair and sell; the map toggle is card 501's radar zoom. */
+/**
+ * A superweapon waiting for its target (card 502 stubs; card 1001 starts
+ * them from the power buttons). The chronosphere first picks a unit
+ * (`picked` null shows the chrono select cursor), then a destination.
+ */
+export interface SuperweaponTarget {
+  power: 'nuke' | 'curtain' | 'chrono';
+  picked: number | null;
+}
+
+/**
+ * Sticky modes the sidebar buttons switch. Card 405 acts on repair and
+ * sell; the map toggle is card 501's radar zoom; `target` is superweapon
+ * targeting (card 502). Repair, sell and targeting exclude each other.
+ */
 export interface SidebarModes {
   repair: boolean;
   sell: boolean;
   mapZoom: boolean;
+  target: SuperweaponTarget | null;
 }
 
 /** Hover time before an icon's name and cost show (research/06 section 3). */
@@ -56,7 +71,7 @@ export function radarView(p: Pick<PlayerState, 'radarOnline'>, hasDome: boolean)
 
 export class SidebarModel {
   readonly strips: readonly [Strip, Strip] = [new Strip(), new Strip()];
-  readonly modes: SidebarModes = { repair: false, sell: false, mapZoom: false };
+  readonly modes: SidebarModes = { repair: false, sell: false, mapZoom: false, target: null };
   readonly credits = new CreditsRoll();
   readonly powerFill = new SpringLevel();
   readonly powerMarker = new SpringLevel();
@@ -130,6 +145,7 @@ export class SidebarModel {
     this.modes.repair = false;
     this.modes.sell = false;
     this.modes.mapZoom = false;
+    this.modes.target = null;
   }
 
   /** The state one icon shows for the local player. */
@@ -170,6 +186,7 @@ export class SidebarModel {
     const on = !this.modes[button];
     this.modes.repair = false;
     this.modes.sell = false;
+    this.modes.target = null;
     this.modes[button] = on;
   }
 

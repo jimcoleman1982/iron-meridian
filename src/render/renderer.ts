@@ -24,6 +24,13 @@
  * cellRevealed and cellShrouded events redraw just those cells of the
  * shroud and the minimap. Enemy actors in cells the local player cannot
  * see are not drawn.
+ *
+ * Card 502: the game cursor (cursorLayer.ts) is drawn on top of everything
+ * from its own small atlas, and `canScroll` tells the cursor resolver when
+ * the camera is at a map limit. `addOverlay` puts a layer over the
+ * tactical view (the advisor caption and the pause and help panels) under
+ * the F3 readout. Stage order: world, sidebar, status line, overlays, F3
+ * readout, cursor.
  */
 import { Application, Container, Text, TextureSource, type Ticker } from 'pixi.js';
 import { CELL_PX } from '../core/fixed';
@@ -44,7 +51,8 @@ import { PlacementLayer } from './placementLayer';
 import { ShadowLayer } from './shadowLayer';
 import { ShroudLayer, type RevealSource } from './shroudLayer';
 import { SmudgeLayer } from './smudgeLayer';
-import { Camera, cameraBounds } from './camera';
+import { Camera, cameraBounds, type Dir } from './camera';
+import { CursorLayer, loadCursorAtlas } from './cursorLayer';
 import { DebugOverlay } from './debugOverlay';
 import { EffectsLayer } from './effectsLayer';
 import { PathOverlay } from './pathOverlay';
@@ -81,6 +89,10 @@ export class GameRenderer {
   /** The player whose shroud and minimap are drawn (set by attachWorld). */
   private localPlayer = 0;
   private readonly frameHooks: ((dtMs: number) => void)[] = [];
+  /** Layers over the tactical view (addOverlay); the last child is a marker the others go under. */
+  private readonly overlays = new Container();
+  /** The game cursor, drawn last (card 502). */
+  readonly cursor: CursorLayer;
   private readonly keyHooks: ((e: KeyboardEvent) => void)[] = [];
 
   private constructor(
@@ -89,6 +101,8 @@ export class GameRenderer {
     readonly art: SpriteAtlas | null,
     /** The sidebar's sprites (chrome, cameos, emblems, glyphs), or null if they failed to load. */
     uiArt: SpriteAtlas | null,
+    /** The cursor sprites, or null if they failed to load (the system cursor stays). */
+    cursorArt: SpriteAtlas | null = null,
   ) {
     this.atlas = createPlaceholderAtlas();
     this.sidebar = new Sidebar(uiArt);
@@ -103,7 +117,11 @@ export class GameRenderer {
       this.status.position.set(8, 8);
     }
     const statusView = this.status instanceof BitmapText ? this.status.container : this.status;
-    app.stage.addChild(this.world, this.sidebar.container, statusView, this.debug.container);
+    this.overlays.addChild(new Container());
+    this.cursor = new CursorLayer(app.canvas, cursorArt);
+    // Pixi sets the canvas cursor on pointer moves; keep it hidden while the game draws its own.
+    if (this.cursor.active) app.renderer.events.cursorStyles.default = 'none';
+    app.stage.addChild(this.world, this.sidebar.container, statusView, this.overlays, this.debug.container, this.cursor.container);
     this.input = new ScrollInputTracker(app.canvas, (e) => {
       if (e.code === 'F3') {
         e.preventDefault();
@@ -141,8 +159,9 @@ export class GameRenderer {
       autoDensity: false,
     });
     host.appendChild(app.canvas);
-    const [art, uiArt] = await Promise.all([loadGameAtlas(import.meta.env.BASE_URL), loadSidebarAtlas(import.meta.env.BASE_URL)]);
-    const r = new GameRenderer(app, art, uiArt);
+    const base = import.meta.env.BASE_URL;
+    const [art, uiArt, cursorArt] = await Promise.all([loadGameAtlas(base), loadSidebarAtlas(base), loadCursorAtlas(base)]);
+    const r = new GameRenderer(app, art, uiArt, cursorArt);
     const fit = (): void => {
       const f = fitScreen(window.innerWidth, window.innerHeight, window.devicePixelRatio);
       app.canvas.style.width = `${f.cssWidth}px`;
@@ -153,6 +172,28 @@ export class GameRenderer {
     // A move between screens with different pixel ratios fires no resize.
     window.matchMedia?.(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener?.('change', fit);
     return r;
+  }
+
+  /**
+   * Puts a layer over the tactical view, above the world, the sidebar and
+   * the status line and under the F3 readout and the cursor. Later layers
+   * draw over earlier ones.
+   */
+  addOverlay(layer: Container): void {
+    this.overlays.addChildAt(layer, Math.max(0, this.overlays.children.length - 1));
+  }
+
+  /**
+   * The overlay layer itself. Its last child is a marker: insert at
+   * `children.length - 1` (as addOverlay does) to stay under later layers.
+   */
+  get overlayLayer(): Container {
+    return this.overlays;
+  }
+
+  /** True when the camera can still move in a direction (false gives the no-scroll cursor, card 502). */
+  canScroll(dir: Dir): boolean {
+    return this.camera?.canScroll(dir) ?? false;
   }
 
   /** Extra lines for the F3 readout, read when it redraws. */
@@ -343,6 +384,7 @@ export class GameRenderer {
     // After the camera moved, so the minimap's view box is this frame's.
     if (sb) this.sidebar.update(sb.model, sb.state(), sb.rules(), sb.player, dt);
     this.debug.update(dt, this.terrain?.stats() ?? null, cam?.x ?? 0, cam?.y ?? 0, cam?.currentInertia ?? 0, this.spriteCount());
+    this.cursor.update(dt);
   }
 
   /**

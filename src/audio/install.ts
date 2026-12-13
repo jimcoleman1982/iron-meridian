@@ -71,7 +71,7 @@ export interface AudioAndKeysDeps {
  * add one and replace this lookup).
  */
 function overlayParent(renderer: GameRenderer): Container | null {
-  return (renderer as unknown as { app?: { stage?: Container } }).app?.stage ?? null;
+  return renderer.overlayLayer;
 }
 
 export interface AudioHandles {

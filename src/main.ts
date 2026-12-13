@@ -4,23 +4,17 @@ import { replayFileName } from './game/replay';
 import { IndexedDbSaveStore, quickLoad, quickSave, type CameraState } from './game/saveLoad';
 import { loadSession, mapUrlFromQuery } from './game/session';
 import { MouseOrders } from './input/mouse';
+import { connectModeClicks } from './input/orderResolver';
 import { Placement } from './input/placement';
-import { SidebarInput, type SidebarAdvisorLine } from './input/sidebarInput';
-import { ControlGroups, dropRemovedUnits, GroupKeys, movers, Selection } from './input/selection';
+import { SidebarInput } from './input/sidebarInput';
+import { ControlGroups, dropRemovedUnits, Selection } from './input/selection';
 import type { ActorLayer } from './render/actorLayer';
 import { GameRenderer } from './render/renderer';
 import { TACTICAL_HEIGHT, TACTICAL_WIDTH } from './render/view';
 import { structureReadyInSlot } from './sim/systems/production';
 import type { WorldState } from './sim/types';
 import { radarToWorld } from './ui/radar';
-import { getActor } from './sim/world';
 import { SidebarModel } from './ui/sidebarModel';
-
-/** Advisor lines the sidebar asks for, shown as a notice until the advisor queue (card 503) plays them. */
-const ADVISOR_TEXT: Record<SidebarAdvisorLine, string> = {
-  buildingInProgress: 'Unable to comply. Building in progress.',
-  unavailable: 'Unable to comply.',
-};
 
 /** How long a one-line notice (saved, loaded, exported) stays up. */
 const NOTICE_MS = 2000;
@@ -54,6 +48,22 @@ async function boot(): Promise<void> {
     const sidebar = new SidebarModel(game.localPlayer);
     const sidebarInput = new SidebarInput(sidebar, game, placement);
     const mouse = new MouseOrders(renderer.canvas, renderer, game, selection, placement, sidebarInput, sidebar.modes);
+    // Card 502: what a click would do, for the cursor every frame and for each left click.
+    mouse.context = () => {
+      const state = game.world.state;
+      const rules = game.world.rules;
+      return {
+        world: game.world,
+        player: game.localPlayer,
+        selection: selection.ids,
+        placement: placement.active ? { view: placement.view(state, rules, game.localPlayer) } : null,
+        modes: sidebar.modes,
+        radarOnline: sidebar.radar === 'online',
+        canScroll: (dir) => renderer.canScroll(dir),
+      };
+    };
+    // Card 502: the sell and repair buttons act on the map (card 405's commands).
+    connectModeClicks(mouse, game);
     renderer.setSidebarSource({ model: sidebar, state: () => game.world.state, rules: () => game.world.rules, player: game.localPlayer });
     game.bus.onAny((e) => sidebar.noteEvent(e));
     let actors: ActorLayer;
@@ -105,6 +115,8 @@ async function boot(): Promise<void> {
       if (placement.defId && !structureReadyInSlot(game.world.state.players[game.localPlayer], placement.defId)) placement.cancel();
       // The view may scroll under a drag: keep the band anchored in the world.
       mouse.refreshDrag();
+      // Card 502: the cursor shows what a left click would do.
+      renderer.cursor.set(mouse.resolution()?.cursor ?? 'default');
     });
 
     let noticeTimer = 0;
@@ -113,19 +125,7 @@ async function boot(): Promise<void> {
       clearTimeout(noticeTimer);
       noticeTimer = window.setTimeout(() => renderer.setStatus(''), NOTICE_MS);
     };
-    // Card 401: the advisor line for a refused placement or deploy, as a notice until the advisor (card 503).
-    mouse.onPlacementRefused = () => notice('Cannot deploy here.');
-    game.bus.on('deployRefused', (e) => {
-      if (e.owner === game.localPlayer) notice('Cannot deploy here.');
-    });
-    game.bus.on('placementRefused', (e) => {
-      if (e.player === game.localPlayer) notice('Cannot deploy here.');
-    });
-    // Card 406: refused sidebar clicks and money running short, as notices until the advisor (card 503).
-    sidebarInput.onRefused = (_id, line) => notice(ADVISOR_TEXT[line]);
-    game.bus.on('insufficientFunds', (e) => {
-      if (e.player === game.localPlayer) notice('Insufficient funds.');
-    });
+    // Refused placements and deploys, refused sidebar clicks and money running short are the advisor's lines (card 503).
     const camera = (): CameraState => renderer.screenToWorld(0, 0) ?? { x: 0, y: 0 };
     const store = new IndexedDbSaveStore();
     let busy = false;
@@ -165,32 +165,15 @@ async function boot(): Promise<void> {
       notice(`Replay saved: ${replay.ticks} ticks, ${replay.commands.length} commands.`);
     };
 
-    const keys = new GroupKeys(groups, selection, () => game.world.state, (x, y) => renderer.centerView(x, y), () => performance.now());
+    // Quick save, quick load and replay export (the hotkey table leaves F5, F9 and F6 to this handler; every other key is card 503's).
     renderer.onKey((e) => {
-      if (e.code === 'F5' || e.code === 'F6' || e.code === 'F9') {
-        // F5 would reload the page.
-        e.preventDefault();
-        if (e.repeat) return;
-        if (e.code === 'F5') void quick('save');
-        else if (e.code === 'F9') void quick('load');
-        else exportReplay();
-        return;
-      }
-      const plain = !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey;
-      if (keys.handle(e)) e.preventDefault();
-      else if (e.code === 'KeyD' && plain) {
-        // Card 401: D deploys every selected unit that can (the MCV).
-        const state = game.world.state;
-        for (const id of selection.ids) {
-          const a = getActor(state, id);
-          if (a && !a.dead && a.owner === game.localPlayer && game.world.rules.unitById[a.defId]?.deploysTo) game.issue({ t: 'deploy', id });
-        }
-      } else if ((e.code === 'KeyS' || e.code === 'KeyX') && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        // Card 303: S stops the selected units, X scatters them.
-        selection.prune(game.world.state);
-        const ids = movers(game.world.state, game.localPlayer, selection.ids);
-        if (ids.length > 0) game.issue({ t: e.code === 'KeyS' ? 'stop' : 'scatter', ids });
-      }
+      if (e.code !== 'F5' && e.code !== 'F6' && e.code !== 'F9') return;
+      // F5 would reload the page.
+      e.preventDefault();
+      if (e.repeat) return;
+      if (e.code === 'F5') void quick('save');
+      else if (e.code === 'F9') void quick('load');
+      else exportReplay();
     });
     // Single player: hold the game while the tab is hidden.
     document.addEventListener('visibilitychange', () => {
@@ -198,8 +181,11 @@ async function boot(): Promise<void> {
     });
     // Card 503: the advisor, unit acknowledgements, placeholder beeps and the hotkey table (src/audio/install.ts).
     installAudioAndKeys({ renderer, game, selection, groups, sidebar, sidebarInput, mouse, loop });
+    // A handle for inspecting a running game from the browser console (single player, nothing secret).
+    (window as unknown as { ironMeridian?: unknown }).ironMeridian = { game, selection, sidebar, placement, renderer };
     renderer.setStatus('');
   } catch (e) {
+    renderer.cursor.set('default');
     console.error(e);
     renderer.setStatus(`Map failed to load.\n${e instanceof Error ? e.message : String(e)}`);
   }

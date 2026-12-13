@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SIDEBAR_LAYOUT as ART_LAYOUT } from '../../assets/src/ui/chrome';
 import { createGame } from '../../src/game/session';
-import { harvestOrders, rightClickAction } from '../../src/input/mouse';
+import { harvestOrders, rightClickAction } from '../../src/input/orderResolver';
 import { SidebarInput } from '../../src/input/sidebarInput';
 import type { Command } from '../../src/sim/commands';
 import { defaultRules } from '../../src/sim/rules/load';
@@ -214,7 +214,7 @@ describe('power bar', () => {
 
 describe('click routing', () => {
   it('right click cancels placement first, then the sidebar, repair, sell, a drag, the selection', () => {
-    const base = { placing: false, overSidebar: false, repair: false, sell: false, dragging: false };
+    const base = { placing: false, overSidebar: false, repair: false, sell: false, targeting: false, dragging: false };
     expect(rightClickAction({ ...base, placing: true, overSidebar: true, repair: true })).toBe('cancelPlacement');
     expect(rightClickAction({ ...base, overSidebar: true, repair: true })).toBe('sidebar');
     expect(rightClickAction({ ...base, repair: true, sell: true })).toBe('cancelRepair');

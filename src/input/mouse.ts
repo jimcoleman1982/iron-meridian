@@ -1,38 +1,36 @@
 /**
- * Mouse input for the tactical view (cards 201 and 203). Turns pointer
- * events into selection changes and commands using the rules in
- * selection.ts: left click selects or orders a group move, a left drag of
- * more than 4 px box-selects, Shift + click toggles, Ctrl (or Cmd), Alt and
- * Ctrl + Alt clicks force fire, force move and area guard (card 303), right
- * click clears the selection and never orders. Card 401: while a structure
- * is being placed (placement.ts) the pointer moves its ghost, left click
- * places it and right click leaves placement before anything else; a click
- * on the selected MCV deploys it. The full cursor resolver is card 502.
+ * Mouse input for the tactical view (cards 201, 203, 303, 401, 405, 406,
+ * 501 and 502). Turns pointer events into selection changes and commands.
  *
- * Card 406: presses over the sidebar go to the sidebar input and never
- * reach the tactical view. Right click cancels in this order: placement
- * (anywhere, before anything else), then the sidebar's own right click
- * (hold or cancel a build), then repair mode, sell mode, a drag, and last
- * the selection. While repair or sell mode is on, a left click on the map
- * goes to `onModeClick` (card 405) instead of selecting or ordering. The
- * full priority chain with superweapon targeting is card 502.
+ * Card 502: every left click executes what the cursor action resolver
+ * (orderResolver.ts) says a click there does, so the cursor shown and the
+ * click always agree; `resolution()` is the same answer for the cursor
+ * layer each frame. The pointer position and the modifier keys (Ctrl or
+ * Cmd, Alt, Shift) are tracked here from pointer and key events. A left
+ * drag of more than 4 px box-selects own units (never structures) and
+ * always replaces the selection.
  *
- * Card 501: a left press on the radar window goes to `onRadar` with the
- * logical point (the session recenters the camera there when the radar is
- * online), and dragging with the button held keeps sending the pointer
- * until it is released, so the view scrolls with the drag.
+ * While a structure is being placed (placement.ts) the pointer moves its
+ * ghost and a left click places it, or stays and reports why. While repair
+ * or sell mode is on, a left click on the map goes to `onModeClick`
+ * (connectModeClicks in orderResolver.ts sends toggleRepair or
+ * sellStructure). Presses over the sidebar go to the sidebar input and
+ * never reach the tactical view; a press on the radar window goes to
+ * `onRadar` (card 501), and dragging with the button held keeps sending
+ * the pointer until it is released.
+ *
+ * Right click never orders: it runs the cancel chain in
+ * `rightClickAction` (placement, the sidebar's own right click, repair
+ * mode, sell mode, superweapon targeting, a drag, then the selection).
  */
-import type { PlayerId } from '../core/ids';
 import type { Command } from '../sim/commands';
-import type { Rules } from '../sim/rules/load';
 import type { WorldState } from '../sim/types';
-import { getActor } from '../sim/world';
-import { isHarvestable } from '../sim/systems/harvest';
 import type { Placement, SeenPlaceResult } from './placement';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH, TACTICAL_HEIGHT, TACTICAL_WIDTH } from '../render/view';
 import { routePointer, sidebarHit } from '../ui/layout';
 import type { SidebarPointer } from './sidebarInput';
-import { isDrag, normalizeRect, resolveLeftClick, Selection, unitsInBox, type Rect } from './selection';
+import { NO_MODS, resolvePointer, rightClickAction, type Mods, type Resolution, type ResolveContext, type SuperweaponTarget } from './orderResolver';
+import { isDrag, normalizeRect, Selection, unitsInBox, type Rect } from './selection';
 
 export { Selection };
 
@@ -42,8 +40,8 @@ export interface MouseTarget {
 }
 
 export interface OrderSink {
-  readonly world: { readonly state: WorldState; readonly rules?: Rules };
-  readonly localPlayer: PlayerId;
+  readonly world: { readonly state: WorldState };
+  readonly localPlayer: number;
   issue(cmd: Command): void;
 }
 
@@ -52,55 +50,33 @@ export interface DragView {
   readonly dragRect: Rect | null;
 }
 
-/** The sticky sidebar modes the mouse reads (src/ui/sidebarModel.ts SidebarModes fits). */
+/** The sticky sidebar modes the mouse reads and right click clears (src/ui/sidebarModel.ts SidebarModes fits). */
 export interface MouseModes {
   repair: boolean;
   sell: boolean;
+  target: SuperweaponTarget | null;
 }
 
-/** What a right click does, first match wins. */
-export type RightClick = 'cancelPlacement' | 'sidebar' | 'cancelRepair' | 'cancelSell' | 'cancelDrag' | 'clearSelection';
-
-/** The right click cancel order (card 406 part of research/06 section 4; card 502 adds superweapon targeting). */
-export function rightClickAction(ctx: { placing: boolean; overSidebar: boolean; repair: boolean; sell: boolean; dragging: boolean }): RightClick {
-  if (ctx.placing) return 'cancelPlacement';
-  if (ctx.overSidebar) return 'sidebar';
-  if (ctx.repair) return 'cancelRepair';
-  if (ctx.sell) return 'cancelSell';
-  if (ctx.dragging) return 'cancelDrag';
-  return 'clearSelection';
-}
-
-/**
- * Card 404 harvest order: a plain left click on an ore or gem cell with own
- * harvesters among the selected units sends them `harvest` on that cell;
- * any other selected movers still get the group move. Returns the commands
- * to send in place of a moveGroup, or null when the click is not that.
- */
-export function harvestOrders(state: WorldState, rules: Pick<Rules, 'unitById'>, player: PlayerId, move: Command): Command[] | null {
-  if (move.t !== 'moveGroup' || !isHarvestable(state, move.cell)) return null;
-  const harvesters: number[] = [];
-  const others: number[] = [];
-  for (const id of move.ids) {
-    const a = getActor(state, id);
-    if (a && a.owner === player && !a.dead && rules.unitById[a.defId]?.special?.harvester) harvesters.push(id);
-    else others.push(id);
-  }
-  if (harvesters.length === 0) return null;
-  const out: Command[] = [{ t: 'harvest', ids: harvesters, cell: move.cell }];
-  if (others.length > 0) out.push({ t: 'moveGroup', ids: others, cell: move.cell });
-  return out;
+/** Modifier state from any pointer or key event. Cmd counts as Ctrl. */
+function modsOf(e: { ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean }): Mods {
+  return { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, shift: e.shiftKey };
 }
 
 export class MouseOrders implements DragView {
   private readonly cleanup: (() => void)[] = [];
-  /** Left press in progress: where it started, in logical screen and world pixels. */
-  private press: { lx: number; ly: number; wx: number; wy: number; shift: boolean; ctrl: boolean; alt: boolean; dragging: boolean } | null = null;
+  /** Left press in progress: where it started, in logical screen and world pixels, with the modifiers held. */
+  private press: { lx: number; ly: number; wx: number; wy: number; mods: Mods; dragging: boolean } | null = null;
   private last = { lx: 0, ly: 0 };
+  /** The pointer in logical pixels while it is over the canvas, else null. */
+  private pointer: { lx: number; ly: number } | null = null;
+  /** Modifier keys held now. */
+  mods: Mods = NO_MODS;
   dragRect: Rect | null = null;
+  /** The UI state the cursor action resolver reads (main.ts sets it once the session is up). */
+  context: (() => ResolveContext) | null = null;
   /** Called when a placement click lands on an illegal spot (the advisor's "cannot deploy here"). */
   onPlacementRefused: ((result: SeenPlaceResult) => void) | null = null;
-  /** A left click on the map while repair or sell mode is on (card 405 acts on it), at a world pixel. */
+  /** A left click on the map while repair or sell mode is on, at a world pixel (connectModeClicks wires it to the commands). */
   onModeClick: ((mode: 'repair' | 'sell', world: { x: number; y: number }) => void) | null = null;
   /**
    * Card 501: a left press, or a drag with the button held, on the radar
@@ -120,14 +96,21 @@ export class MouseOrders implements DragView {
     private readonly sidebar: SidebarPointer | null = null,
     private readonly modes: MouseModes | null = null,
   ) {
-    const on = <K extends keyof WindowEventMap>(target: Window | HTMLCanvasElement, type: K, fn: (e: WindowEventMap[K]) => void): void => {
-      target.addEventListener(type, fn as EventListener);
-      this.cleanup.push(() => target.removeEventListener(type, fn as EventListener));
+    const on = <K extends keyof WindowEventMap>(target: Window | HTMLCanvasElement, type: K, fn: (e: WindowEventMap[K]) => void, capture = false): void => {
+      target.addEventListener(type, fn as EventListener, capture);
+      this.cleanup.push(() => target.removeEventListener(type, fn as EventListener, capture));
     };
     on(canvas, 'pointerdown', (e) => this.down(e));
     on(window, 'pointermove', (e) => this.move(e));
     on(window, 'pointerup', (e) => this.up(e));
-    on(window, 'blur', () => this.cancel());
+    on(window, 'blur', () => {
+      this.mods = NO_MODS;
+      this.cancel();
+    });
+    // Modifier keys change the cursor without the mouse moving. Capture phase, so a key handler that stops a key cannot hide it.
+    on(window, 'keydown', (e) => (this.mods = modsOf(e)), true);
+    on(window, 'keyup', (e) => (this.mods = modsOf(e)), true);
+    on(canvas, 'pointerleave', () => (this.pointer = null));
   }
 
   private logical(clientX: number, clientY: number): { lx: number; ly: number } | null {
@@ -146,26 +129,26 @@ export class MouseOrders implements DragView {
     return this.view.screenToWorld(cx, cy);
   }
 
+  /**
+   * What a left click at the pointer would do now (card 502), for the
+   * cursor layer: null while the pointer is off the canvas or before the
+   * session is up.
+   */
+  resolution(): Resolution | null {
+    const p = this.pointer;
+    if (!p || !this.context) return null;
+    return resolvePointer(this.context(), { lx: p.lx, ly: p.ly, world: this.view.screenToWorld(p.lx, p.ly) }, this.mods);
+  }
+
   private down(e: PointerEvent): void {
     const p = this.logical(e.clientX, e.clientY);
     if (!p) return;
+    this.pointer = p;
+    this.mods = modsOf(e);
     const overSidebar = this.sidebar !== null && routePointer(p.lx, p.ly) === 'sidebar';
     if (!overSidebar) this.sidebar?.leave();
     if (e.button === 2) {
-      // Right click: never an order (see the file header for the order).
-      const action = rightClickAction({
-        placing: this.placement?.active ?? false,
-        overSidebar,
-        repair: this.modes?.repair ?? false,
-        sell: this.modes?.sell ?? false,
-        dragging: this.press !== null,
-      });
-      if (action === 'cancelPlacement') this.placement?.cancel();
-      else if (action === 'sidebar') this.sidebar?.down(p.lx, p.ly, 2);
-      else if (action === 'cancelRepair') this.modes!.repair = false;
-      else if (action === 'cancelSell') this.modes!.sell = false;
-      else if (action === 'cancelDrag') this.cancel();
-      else this.selection.clear();
+      this.rightClick(p, overSidebar);
       return;
     }
     if (e.button !== 0) return;
@@ -189,23 +172,61 @@ export class MouseOrders implements DragView {
       this.onModeClick?.(mode, w);
       return;
     }
-    this.press = { lx: p.lx, ly: p.ly, wx: w.x, wy: w.y, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, dragging: false };
+    this.press = { lx: p.lx, ly: p.ly, wx: w.x, wy: w.y, mods: this.mods, dragging: false };
     this.last = p;
+  }
+
+  /** Right click: never an order (see rightClickAction for the chain). */
+  private rightClick(p: { lx: number; ly: number }, overSidebar: boolean): void {
+    const modes = this.modes;
+    const action = rightClickAction({
+      placing: this.placement?.active ?? false,
+      overSidebar,
+      repair: modes?.repair ?? false,
+      sell: modes?.sell ?? false,
+      targeting: (modes?.target ?? null) !== null,
+      dragging: this.press !== null,
+    });
+    switch (action) {
+      case 'cancelPlacement':
+        this.placement?.cancel();
+        break;
+      case 'sidebar':
+        this.sidebar?.down(p.lx, p.ly, 2);
+        break;
+      case 'cancelRepair':
+        modes!.repair = false;
+        break;
+      case 'cancelSell':
+        modes!.sell = false;
+        break;
+      case 'cancelTargeting':
+        modes!.target = null;
+        break;
+      case 'cancelDrag':
+        this.cancel();
+        break;
+      case 'clearSelection':
+        this.selection.clear();
+        break;
+    }
   }
 
   /** A left click while placing a structure: place it on a legal spot, else stay and report why. */
   private placeAt(w: { x: number; y: number }): void {
     const placement = this.placement!;
-    const rules = this.game.world.rules;
-    if (!rules) return;
+    const ctx = this.context?.();
+    if (!ctx) return;
     placement.hover(w);
-    const r = placement.click(this.game.world.state, rules, this.game.localPlayer);
+    const r = placement.click(ctx.world.state, ctx.world.rules, this.game.localPlayer);
     if (r.kind === 'place') this.game.issue(r.cmd);
     else if (r.kind === 'refused') this.onPlacementRefused?.(r.result);
   }
 
   private move(e: PointerEvent): void {
     const p = this.logical(e.clientX, e.clientY);
+    this.mods = modsOf(e);
+    this.pointer = p && routePointer(p.lx, p.ly) !== 'none' ? p : null;
     if (this.sidebar) {
       if (p && this.sidebar.contains(p.lx, p.ly)) this.sidebar.move(p.lx, p.ly);
       else this.sidebar.leave();
@@ -239,23 +260,18 @@ export class MouseOrders implements DragView {
     if (press.dragging) {
       this.refreshDrag();
       if (this.dragRect) this.selection.set(unitsInBox(state, this.game.localPlayer, this.dragRect));
-    } else {
-      const rules = this.game.world.rules;
-      const result = resolveLeftClick(state, this.game.localPlayer, this.selection.ids, press.wx, press.wy, press.shift, {
-        ctrl: press.ctrl,
-        alt: press.alt,
-        deployable: (id) => {
-          const a = getActor(state, id);
-          return a !== undefined && rules?.unitById[a.defId]?.deploysTo !== undefined;
-        },
-      });
-      if (result.kind === 'select') this.selection.set(result.ids);
-      else if (result.kind === 'order') {
-        const harvest = rules ? harvestOrders(state, rules, this.game.localPlayer, result.cmd) : null;
-        for (const cmd of harvest ?? [result.cmd]) this.game.issue(cmd);
-      }
+    } else if (this.context) {
+      // The click does what the cursor showed at the press point (the world point is kept in case the view scrolled since).
+      const r = resolvePointer(this.context(), { lx: press.lx, ly: press.ly, world: { x: press.wx, y: press.wy } }, press.mods);
+      this.execute(r);
     }
     this.cancel();
+  }
+
+  /** Carries out a resolved click. */
+  private execute(r: Resolution): void {
+    if (r.exec.kind === 'select') this.selection.set(r.exec.ids);
+    else if (r.exec.kind === 'commands') for (const cmd of r.exec.cmds) this.game.issue(cmd);
   }
 
   private cancel(): void {

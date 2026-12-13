@@ -122,6 +122,7 @@ export class SidebarInput implements SidebarPointer {
       case 'place':
         this.model.modes.repair = false;
         this.model.modes.sell = false;
+        this.model.modes.target = null;
         this.placement?.start(action.defId);
         break;
       case 'refused':
